@@ -4,6 +4,7 @@ from dataclasses import replace
 
 from src.game.nine_ball_encoding_v3 import MACRO_STATE_V3_DIM
 from src.game.nine_ball_learned_agent import NineBallMicroSACAgent
+from src.game.nine_ball_cue_placement_experiment import geometry_placement_ranking
 from src.game.nine_ball_mcts_v3 import NineBallMCTS
 from src.game.nine_ball_rules import NineBallRules
 from src.game.nine_ball_value_v3 import load_state_v_v3
@@ -27,7 +28,11 @@ class NineBallMCTSAgent(NineBallMicroSACAgent):
         match_aware=False,
         wpa_break_rules=False,
         layout_split=None,
+        cue_placement_mode="legacy",
     ):
+        if cue_placement_mode not in ("legacy", "geometry"):
+            raise ValueError("cue_placement_mode must be 'legacy' or 'geometry'")
+        self.cue_placement_mode = cue_placement_mode
         super().__init__(
             micro_checkpoint,
             macro_policy_checkpoint=macro_policy_checkpoint,
@@ -64,6 +69,21 @@ class NineBallMCTSAgent(NineBallMicroSACAgent):
         )
         if wpa_break_rules:
             self.break_decoder = WPA_NINE_BALL_BREAK_DECODER
+
+    def cue_placement_candidates(self, state):
+        """One placement policy for both actual matches and MCTS replies.
+
+        Preserve every legacy candidate as a native-legality fallback. The
+        geometry heuristic only changes the preference order, not physics,
+        rewards, model weights, or the set of available locations.
+        """
+        candidates = super().cue_placement_candidates(state)
+        if self.cue_placement_mode == "legacy":
+            return candidates
+        ranked = geometry_placement_ranking(state, candidates)
+        preferred = tuple(tuple(entry["xy"]) for entry in ranked)
+        seen = set(preferred)
+        return preferred + tuple(xy for xy in candidates if xy not in seen)
 
     def choose_shot(self, state, context=None):
         return self.choose_match_shot(state, context, None)

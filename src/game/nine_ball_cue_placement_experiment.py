@@ -1,7 +1,8 @@
-"""Experimental, read-only geometry ranking of ball-in-hand placement options.
+"""Deterministic geometry ranking of ball-in-hand placement options.
 
-This does NOT change the live nine-ball / MCTS placement policy.
-Use it only for controlled comparisons of alternative legal cue locations.
+NineBallMCTSAgent may opt into this ordering for both actual matches and
+MCTS responses. The legacy placement remains the default. Ranking alone
+does not alter reward targets, trained weights, or native shot legality.
 """
 
 from dataclasses import replace
