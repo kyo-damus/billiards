@@ -121,6 +121,18 @@ def test_checkpoint_and_placement_isolation(monkeypatch):
     assert r["agent_modes"]["base"]["cue_placement_mode"] == "legacy"
     assert r["agent_modes"]["final"]["cue_placement_mode"] == "geometry"
 
+    v = runner._make_configuration(
+        SimpleNamespace(comparison="value_only_guarded", **base), training, variants,
+        {"path": "split.json", "sha256": "split"}
+    )
+    assert v["checkpoints"]["base"]["micro"] == v["checkpoints"]["final"]["micro"]
+    assert v["checkpoints"]["base"]["policy"] == v["checkpoints"]["final"]["policy"]
+    assert v["checkpoints"]["base"]["state_v"] != v["checkpoints"]["final"]["state_v"]
+    assert v["agent_modes"]["base"] == v["agent_modes"]["final"]
+    assert v["agent_modes"]["final"] == {
+        "cue_placement_mode": "geometry", "root_foul_guard": True,
+    }
+
 
 def test_invalid_comparison_refused_without_side_effects():
     from types import SimpleNamespace
