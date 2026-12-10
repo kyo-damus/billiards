@@ -45,3 +45,41 @@ def test_summary_counts_changes_using_real_outcomes():
     assert report["geometry_scratch"] == 1
     assert report["scratch_avoided_by_geometry"] == 1
     assert report["chosen_goal_different"] == 1
+
+
+
+def test_root_candidate_audit_does_not_guess_unvisited_physics(monkeypatch):
+    from types import SimpleNamespace
+    from src.game.nine_ball_encoding_v3 import NineBallGoal
+    from scripts.experiments.diagnose_phase34_cprime_placement_mcts import (
+        _audit_root_candidates,
+    )
+    import scripts.experiments.diagnose_phase31_two_ply_values as old
+
+    goals = [NineBallGoal("DIRECT_ATTACK", 2, 3), NineBallGoal("SAFETY", 2)]
+    edges = [
+        SimpleNamespace(goal=goals[0], visits=4, q=0.6, prior=0.4,
+                        invalid_reason=None, plan=object()),
+        SimpleNamespace(goal=goals[1], visits=0, q=0.0, prior=0.6,
+                        invalid_reason=None, plan=None),
+    ]
+    calls = []
+    def fake_analyze(searcher, simulator, rules, state, context, player, encoded):
+        calls.append(encoded)
+        return {
+            "first_physics": {"available": True, "foul": True,
+                              "foul_reasons": ["cue_scratch"]},
+            "first_successor_value": {"available": True, "root_value": 0.1},
+            "visited_second_step_responses": [],
+        }
+    monkeypatch.setattr(old, "analyze_edge", fake_analyze)
+    state = SimpleNamespace(current_player=0)
+    agent = SimpleNamespace(searcher=SimpleNamespace(
+        last_root=SimpleNamespace(edges=edges),
+    ))
+    got = _audit_root_candidates(agent, object(), object(), state, object())
+    assert len(calls) == 1
+    assert got[0]["first_physics"]["foul_reasons"] == ["cue_scratch"]
+    assert got[0]["first_successor_value"]["root_value"] == 0.1
+    assert got[1]["first_physics"]["available"] is False
+    assert got[1]["first_physics"]["reason"] == "not_visited_or_not_planned"
