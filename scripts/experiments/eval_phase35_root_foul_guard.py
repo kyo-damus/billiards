@@ -7,6 +7,8 @@ Two strictly defined development comparisons:
   C-prime with geometry placement/root guard (final). This tests the
   combined intervention's ability to recover match strength, NOT the
   guard's isolated causal effect.
+- value_only_guarded: C (base) versus C-prime (final), BOTH using
+  geometry placement and the Phase35 root-foul guard. Only State V differs.
 
 Frozen Micro, Macro Policy, training layout split, WPA rules, MCTS budget.
 All input checkpoints and evaluation configurations are SHA-256 audited.
@@ -27,7 +29,7 @@ from src.game.nine_ball_rack_split import load_rack_layout_split
 from src.pipelines.experiment_io import lock_run, write_experiment_json
 
 CPRIME_SHA256 = "3743d650f09644ab7603133fdafbae7c733ec16da986c2b19b07f9f9fd7a9533"
-COMPARISONS = ("guard_only", "recovery_vs_C")
+COMPARISONS = ("guard_only", "recovery_vs_C", "value_only_guarded")
 
 
 def _reference_choice(report):
@@ -120,6 +122,12 @@ def _make_configuration(args, training, variants, split_record):
             "base": {"cue_placement_mode": "legacy", "root_foul_guard": False},
             "final": {"cue_placement_mode": "geometry", "root_foul_guard": True},
         }
+    elif args.comparison == "value_only_guarded":
+        models = {"base": cmodel, "final": cprime}
+        modes = {
+            "base": {"cue_placement_mode": "geometry", "root_foul_guard": True},
+            "final": {"cue_placement_mode": "geometry", "root_foul_guard": True},
+        }
     else:
         raise ValueError(f"Unknown comparison: {args.comparison}")
     if models["base"]["micro"] != models["final"]["micro"]:
@@ -128,6 +136,11 @@ def _make_configuration(args, training, variants, split_record):
         raise ValueError("Macro Policy checkpoint differs across comparison sides")
     if args.comparison == "guard_only" and models["base"] != models["final"]:
         raise ValueError("Guard-only comparison must have identical model checkpoints")
+    if args.comparison == "value_only_guarded":
+        if models["base"]["state_v"]["sha256"] == models["final"]["state_v"]["sha256"]:
+            raise ValueError("Value-only comparison requires different State V checkpoints")
+        if modes["base"] != modes["final"]:
+            raise ValueError("Value-only comparison must use identical agent settings")
     search = {
         "simulations": settings["mcts_simulations"],
         "max_depth": settings["mcts_max_depth"],
@@ -162,7 +175,7 @@ def _make_configuration(args, training, variants, split_record):
 
 def evaluate(args, *, agent_factory=None, simulator_factory=None):
     if args.comparison not in COMPARISONS:
-        raise ValueError("comparison must be guard_only or recovery_vs_C")
+        raise ValueError("comparison must be guard_only, recovery_vs_C, or value_only_guarded")
     if args.pairs < 1 or args.start_seed < 0:
         raise ValueError("pairs must be positive and seed must be nonnegative")
     if args.device == "cuda":
