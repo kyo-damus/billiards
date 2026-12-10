@@ -1,0 +1,251 @@
+"""Fresh-seed paired evaluation of the Phase35 physical-root-foul guard.
+
+Two strictly defined development comparisons:
+- guard_only: C-prime State V + geometry placement on both sides; the ONLY
+  difference is root_foul_guard False (base) versus True (final).
+- recovery_vs_C: Phase31 C with legacy placement/no guard (base) versus
+  C-prime with geometry placement/root guard (final). This tests the
+  combined intervention's ability to recover match strength, NOT the
+  guard's isolated causal effect.
+
+Frozen Micro, Macro Policy, training layout split, WPA rules, MCTS budget.
+All input checkpoints and evaluation configurations are SHA-256 audited.
+Prior experiment outputs are never overwritten.
+"""
+import argparse
+import json
+import os
+from collections import Counter
+from pathlib import Path
+
+from scripts.comparisons.eval_nine_ball_macro_ablation import _variant_models
+from scripts.comparisons.eval_nine_ball_baselines import _check_seed_isolation
+from scripts.eval_nine_ball_hierarchical_v3 import _checkpoint_info, _play_pairs
+from scripts.iterate_nine_ball_hierarchical_v3 import _git_commit
+from src.game.nine_ball_mcts_agent import NineBallMCTSAgent
+from src.game.nine_ball_rack_split import load_rack_layout_split
+from src.pipelines.experiment_io import lock_run, write_experiment_json
+
+CPRIME_SHA256 = "3743d650f09644ab7603133fdafbae7c733ec16da986c2b19b07f9f9fd7a9533"
+COMPARISONS = ("guard_only", "recovery_vs_C")
+
+
+def _reference_choice(report):
+    """Reproduce the default unguarded root decision from the recorded search."""
+    edges = [
+        i for i, reason in enumerate(report["root_invalid_reasons"])
+        if reason is None
+    ]
+    if not edges:
+        return None
+    return max(
+        edges, key=lambda i: (
+            report["root_visits"][i],
+            report["root_empirical_q"][i],
+            report["root_priors"][i],
+        ),
+    )
+
+
+def _shot_outcomes(output_dir):
+    """Observed outcomes with denominators, plus auditable guard decisions."""
+    stats = {
+        side: Counter(
+            shots=0, fouls=0, cue_scratches=0, wrong_ball_first=0,
+            legal_target_pots=0, ball_in_hand_shots=0, root_guard_active=0,
+            root_guard_fallback=0, root_guard_changed_decision=0,
+            root_guard_prevented_immediate_foul=0, root_unknown_foul=0,
+            missing_root_reports=0,
+        )
+        for side in ("base", "final")
+    }
+    for path in sorted(output_dir.glob("seed_*_break_*.json")):
+        game = json.loads(path.read_text(encoding="utf-8"))
+        players = game["player_models"]
+        for row in game.get("trajectory", []):
+            if "physical" not in row:
+                continue
+            label = players[row["player"]]
+            x = stats[label]
+            x["shots"] += 1
+            outcome = row["rule_result"]
+            reasons = outcome.get("foul_reasons", [])
+            if outcome["foul"]:
+                x["fouls"] += 1
+            if "cue_scratch" in reasons:
+                x["cue_scratches"] += 1
+            if "wrong_ball_first" in reasons:
+                x["wrong_ball_first"] += 1
+            if not outcome["foul"] and row["chosen_action"]["target_ball"] in outcome.get("newly_pocketed", []):
+                x["legal_target_pots"] += 1
+            if row.get("cue_placement") is not None:
+                x["ball_in_hand_shots"] += 1
+            search = row["chosen_action"].get("macro_search")
+            if not isinstance(search, dict) or "root_foul_guard" not in search:
+                x["missing_root_reports"] += 1
+                continue
+            if search.get("root_foul_guard_applied", False):
+                x["root_guard_active"] += 1
+            if search.get("root_foul_guard_fallback", False):
+                x["root_guard_fallback"] += 1
+            chosen = search["chosen_index"]
+            fouls = search["root_observed_foul"]
+            if fouls[chosen] is None:
+                x["root_unknown_foul"] += 1
+            if search["root_foul_guard"]:
+                unguarded = _reference_choice(search)
+                if unguarded is not None and chosen != unguarded:
+                    x["root_guard_changed_decision"] += 1
+                    if fouls[unguarded] is True and fouls[chosen] is False:
+                        x["root_guard_prevented_immediate_foul"] += 1
+    return {label: dict(counts) for label, counts in stats.items()}
+
+
+def _make_configuration(args, training, variants, split_record):
+    settings = training["settings"]
+    cprime = dict(variants["C"])
+    cprime["state_v"] = _checkpoint_info(
+        args.cprime_value_checkpoint, expected_sha256=CPRIME_SHA256,
+    )
+    cmodel = variants["C"]
+    if args.comparison == "guard_only":
+        models = {"base": cprime, "final": cprime}
+        modes = {
+            "base": {"cue_placement_mode": "geometry", "root_foul_guard": False},
+            "final": {"cue_placement_mode": "geometry", "root_foul_guard": True},
+        }
+    elif args.comparison == "recovery_vs_C":
+        models = {"base": cmodel, "final": cprime}
+        modes = {
+            "base": {"cue_placement_mode": "legacy", "root_foul_guard": False},
+            "final": {"cue_placement_mode": "geometry", "root_foul_guard": True},
+        }
+    else:
+        raise ValueError(f"Unknown comparison: {args.comparison}")
+    if models["base"]["micro"] != models["final"]["micro"]:
+        raise ValueError("Micro checkpoint differs across comparison sides")
+    if models["base"]["policy"] != models["final"]["policy"]:
+        raise ValueError("Macro Policy checkpoint differs across comparison sides")
+    if args.comparison == "guard_only" and models["base"] != models["final"]:
+        raise ValueError("Guard-only comparison must have identical model checkpoints")
+    search = {
+        "simulations": settings["mcts_simulations"],
+        "max_depth": settings["mcts_max_depth"],
+        "c_puct": settings["mcts_c_puct"],
+        "gamma": settings["gamma"],
+        "root_min_visits": settings["mcts_root_min_visits"],
+        "learned_safety": settings.get("learned_safety", False),
+        "learned_break": settings.get("learned_break", False),
+        "outcome_position": settings.get("outcome_position", False),
+        "match_aware": True,
+        "wpa_break_rules": True,
+    }
+    config = {
+        "evaluation_git_commit": _git_commit(),
+        "comparison": "phase35_" + args.comparison,
+        "training_git_commit": training.get("source_git_commit"),
+        "training_manifest": str(args.training_manifest),
+        "value_cprime_expected_sha256": CPRIME_SHA256,
+        "checkpoints": models,
+        "agent_modes": modes,
+        "race_to": settings["race_to"],
+        "break_policy": settings.get("break_policy", "alternate"),
+        "pairs": args.pairs,
+        "start_seed": args.start_seed,
+        "max_shots_per_rack": settings["max_shots_per_rack"],
+        "search": search,
+        "rack_layout_split": split_record,
+        "device": args.device,
+    }
+    return config
+
+
+def evaluate(args, *, agent_factory=None, simulator_factory=None):
+    if args.comparison not in COMPARISONS:
+        raise ValueError("comparison must be guard_only or recovery_vs_C")
+    if args.pairs < 1 or args.start_seed < 0:
+        raise ValueError("pairs must be positive and seed must be nonnegative")
+    if args.device == "cuda":
+        gpu = os.environ.get("CUDA_VISIBLE_DEVICES", "").strip()
+        if not gpu or "," in gpu:
+            raise ValueError("Set exactly one CUDA_VISIBLE_DEVICES GPU number")
+
+    training = json.loads(args.training_manifest.read_text(encoding="utf-8"))
+    variants = _variant_models(training)
+    settings = training["settings"]
+    if settings.get("race_to", 1) <= 1 or not settings.get("wpa_break_rules", False):
+        raise ValueError("Only completed WPA multi-rack nine-ball evaluation supported")
+    _check_seed_isolation(training, args.start_seed, args.pairs)
+    split_record = training.get("rack_layout_split")
+    if not split_record:
+        raise ValueError("A recorded rack layout split is mandatory")
+    split = load_rack_layout_split(split_record["path"])
+    if split.sha256 != split_record["sha256"]:
+        raise ValueError("Rack layout split hash changed")
+
+    config = _make_configuration(args, training, variants, split_record)
+    root = args.output_dir
+    if args.resume:
+        if not root.is_dir():
+            raise FileNotFoundError(f"Cannot resume missing directory: {root}")
+    elif root.exists():
+        raise FileExistsError(f"Refusing to overwrite: {root}")
+    else:
+        root.mkdir(parents=True, exist_ok=False)
+
+    with lock_run(root):
+        config_path = root / "evaluation_config.json"
+        if args.resume:
+            saved = json.loads(config_path.read_text(encoding="utf-8"))
+            expected = dict(config, evaluation_git_commit=saved["evaluation_git_commit"])
+            if saved != expected:
+                raise ValueError("Cannot resume: checkpoint/seed/setting/mode mismatch")
+        else:
+            write_experiment_json(config_path, config)
+
+        summary_path = root / "summary.json"
+        if summary_path.exists():
+            result = json.loads(summary_path.read_text(encoding="utf-8"))
+        else:
+            if agent_factory is None:
+                agent_factory = NineBallMCTSAgent
+            if simulator_factory is None:
+                from src.env.multi_ball_fastfiz import MultiBallFastFizSimulator
+                simulator_factory = MultiBallFastFizSimulator
+            agents = {
+                label: agent_factory(
+                    model["micro"]["path"],
+                    macro_policy_checkpoint=model["policy"]["path"],
+                    state_value_checkpoint=model["state_v"]["path"],
+                    cue_placement_mode=config["agent_modes"][label]["cue_placement_mode"],
+                    root_foul_guard=config["agent_modes"][label]["root_foul_guard"],
+                    device=args.device,
+                    layout_split=split,
+                    **config["search"],
+                )
+                for label, model in config["checkpoints"].items()
+            }
+            stride = 2 * settings["race_to"]
+            seeds = range(args.start_seed, args.start_seed + args.pairs * stride, stride)
+            result = _play_pairs(root, config, seeds, agents, simulator_factory, split)
+            result["physical_shot_outcomes"] = _shot_outcomes(root)
+            write_experiment_json(summary_path, result)
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return result
+
+
+def parse_args(argv=None):
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--training-manifest", type=Path, required=True)
+    p.add_argument("--cprime-value-checkpoint", type=Path, required=True)
+    p.add_argument("--comparison", choices=COMPARISONS, default="guard_only")
+    p.add_argument("--pairs", type=int, default=1)
+    p.add_argument("--start-seed", type=int, default=1730000)
+    p.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    p.add_argument("--output-dir", type=Path, required=True)
+    p.add_argument("--resume", action="store_true")
+    return p.parse_args(argv)
+
+
+if __name__ == "__main__":
+    evaluate(parse_args())
