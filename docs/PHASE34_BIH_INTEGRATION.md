@@ -140,3 +140,41 @@ python -u -m scripts.experiments.diagnose_phase34_cprime_placement_mcts \
 One-shot scratch avoidance on these failure-selected boards does not
 prove full-match improvement. Preserve unopened independent evaluation
 seeds for eventual thesis claims.
+
+
+## Phase34 remaining-scratch root-candidate audit
+
+The first three-board replay found geometry prevents the scratch on
+1690324:190, but both variants still scratch on 1690522:197 and
+1690144:40. The first has a negative chosen root Q (-0.937); the second
+has a positive chosen root Q (+0.604). Because final search picks
+maximum **root visits** and uses Q only to break ties, the chosen
+root Q alone cannot distinguish unavailable legal alternatives from
+State-V miscalibration.
+
+To inspect all *already visited* root edges in the original board,
+rerun the read-only script with `--audit-all-root-edges` and a **new**
+output directory. This additionally records each candidate's physical
+foul reasons, next player's one-step State V estimate and any explored
+depth-2 replies. Non-visited edges are unknown rather than presumed
+invalid. The original Phase34 output stays untouched.
+
+```bash
+cd ~/research_phase34
+export CUDA_DEVICE_ORDER=PCI_BUS_ID
+export CUDA_VISIBLE_DEVICES=7
+export BILLIARDS_FASTFIZ_BUILD_DIR=/tmp/billiards-fastfiz-wpa-phase22
+python -m pytest -q tests/pipelines/evaluation/test_phase34_cprime_placement_mcts.py
+set -o pipefail
+python -u -m scripts.experiments.diagnose_phase34_cprime_placement_mcts \
+  --evaluation-dir artifacts/runs/phase31_C_vs_Cprime_32pairs_v1 \
+  --root-diagnostic-dir artifacts/runs/phase31_C_vs_Cprime_mcts_diag_16_v1 \
+  --audit-all-root-edges --device cuda \
+  --output-dir artifacts/runs/phase34_Cprime_scratch_root_audit_3_v1 \
+  2>&1 | tee phase34_Cprime_scratch_root_audit_3_v1.log
+```
+
+Caution: `first_successor_value` is a **one-shot** State-V estimate;
+`root_q` includes backed-up values from further MCTS rollouts. Neither
+equals the physical outcome. This is development diagnosis, not a
+controlled new test set or a training change.
