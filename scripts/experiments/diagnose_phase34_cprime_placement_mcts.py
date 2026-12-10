@@ -75,6 +75,58 @@ def _summarize(rows, failures, targets):
     }
 
 
+
+def _audit_root_candidates(agent, physics, rules, state, context):
+    """Re-evaluate every *visited* root edge on exactly the same source board.
+
+    Pair empirical root Q/visits with a deterministic physical execution,
+    one-step State V and already-explored depth-2 responses. Never replace
+    the search's chosen action or mutate its search tree. A missing edge
+    rollout is reported as unknown, not assumed illegal or bad.
+    """
+    from scripts.experiments.diagnose_phase31_two_ply_values import analyze_edge
+    from src.game.nine_ball_encoding_v3 import encode_goal_v3
+
+    rows = []
+    for i, edge in enumerate(agent.searcher.last_root.edges):
+        record = {
+            "index": i,
+            "kind": edge.goal.kind,
+            "target_ball": int(edge.goal.target_ball),
+            "target_pocket": edge.goal.target_pocket,
+            "visits": int(edge.visits),
+            "root_q": float(edge.q) if edge.visits else None,
+            "prior": float(edge.prior),
+            "invalid_reason": edge.invalid_reason,
+        }
+        if edge.visits == 0 or edge.plan is None:
+            record["first_physics"] = {
+                "available": False, "reason": "not_visited_or_not_planned",
+            }
+        elif edge.invalid_reason is not None:
+            record["first_physics"] = {
+                "available": False, "reason": "root_edge_invalidated",
+            }
+        else:
+            try:
+                inspection = analyze_edge(
+                    agent.searcher, physics, rules, state, context,
+                    int(state.current_player),
+                    encode_goal_v3(edge.goal).tolist(),
+                )
+                record["first_physics"] = inspection["first_physics"]
+                record["first_successor_value"] = inspection["first_successor_value"]
+                record["visited_second_step_responses"] = inspection["visited_second_step_responses"]
+            except InvalidPhysicalTransition as exc:
+                record["first_physics"] = {
+                    "available": False,
+                    "reason": "independent_physical_replay_rejected",
+                    "error": str(exc),
+                }
+        rows.append(record)
+    return rows
+
+
 def run(args):
     if args.output_dir.exists():
         raise FileExistsError(f"Refusing to reuse diagnostic output: {args.output_dir}")
@@ -163,6 +215,10 @@ def run(args):
                     "root": root,
                     "physical": {"valid": True, "metrics": metrics},
                 }
+                if args.audit_all_root_edges:
+                    by_mode[mode]["candidate_audit"] = _audit_root_candidates(
+                        agent, physics, rules, state, context,
+                    )
         except (InvalidPhysicalTransition, ValueError) as exc:
             failures.append({"board": key, "type": type(exc).__name__, "error": str(exc)})
             print(f"board={key} INVALID/NOT_REPRODUCED {exc}", flush=True)
@@ -189,6 +245,7 @@ def run(args):
         name: ck[name]["sha256"] for name in ("micro", "policy", "state_v")
     }
     summary["placement_modes"] = ["legacy", "geometry"]
+    summary["audit_all_root_edges"] = bool(args.audit_all_root_edges)
     summary["mcts_search"] = cfg["search"]
     args.output_dir.mkdir(parents=True, exist_ok=False)
     (args.output_dir / "summary.json").write_text(
@@ -210,6 +267,10 @@ def parse_args(argv=None):
     p.add_argument("--seed-row", action="append",
                    help="Repeat SEED:ROW (default: three known Phase31 scratches)")
     p.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
+    p.add_argument(
+        "--audit-all-root-edges", action="store_true",
+        help="Physically inspect all visited root candidates and depth-2 responses",
+    )
     return p.parse_args(argv)
 
 
