@@ -101,3 +101,42 @@ placement. Use `--resume` with identical arguments if interrupted.
 
 This experiment is NOT proof that geometry fixes the Phase31 C versus
 C-prime 55-9 performance gap, and does not change any existing artifacts.
+
+## Focused C-prime original-scratch MCTS replay
+
+The 1-pair Phase34 C/C-prime placement comparisons provided useful but
+small and unequal on-policy trajectories. In particular, C-prime's total
+scratch count was unchanged (34 on each side). Do not infer that the
+placement change eliminated the original failure mechanism.
+
+To isolate the MCTS choice mechanism, replay the **three documented**
+Phase31 C-prime scratch boards with identical C-prime weights and
+physical-shot settings, changing only the candidate cue-placement order
+(legacy vs geometry) in both live and search behavior.
+
+The script verifies the SHA-256 identities of the original Phase31
+C-versus-C-prime checkpoints, that the exact historical legacy MCTS
+root visits/goals reproduce, and that the legacy physical shot is the
+recorded scratch. It rejects non-reproducible cases. Results include root
+visits, Q, priors, physical foul reasons and per-board scratch changes.
+
+```bash
+cd ~/research_phase34
+export CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=7
+export BILLIARDS_FASTFIZ_BUILD_DIR=/tmp/billiards-fastfiz-wpa-phase22
+python -m pytest -q \\
+  tests/pipelines/evaluation/test_phase34_cprime_placement_mcts.py \\
+  tests/pipelines/evaluation/test_phase34_cue_placement.py
+
+set -o pipefail
+python -u -m scripts.experiments.diagnose_phase34_cprime_placement_mcts \\
+  --evaluation-dir artifacts/runs/phase31_C_vs_Cprime_32pairs_v1 \\
+  --root-diagnostic-dir artifacts/runs/phase31_C_vs_Cprime_mcts_diag_16_v1 \\
+  --device cuda \\
+  --output-dir artifacts/runs/phase34_Cprime_original_scratch_mcts_3_v1 \\
+  2>&1 | tee phase34_Cprime_original_scratch_mcts_3_v1.log
+```
+
+One-shot scratch avoidance on these failure-selected boards does not
+prove full-match improvement. Preserve unopened independent evaluation
+seeds for eventual thesis claims.
