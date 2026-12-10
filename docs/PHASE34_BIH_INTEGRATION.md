@@ -124,16 +124,16 @@ visits, Q, priors, physical foul reasons and per-board scratch changes.
 cd ~/research_phase34
 export CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=7
 export BILLIARDS_FASTFIZ_BUILD_DIR=/tmp/billiards-fastfiz-wpa-phase22
-python -m pytest -q \\
-  tests/pipelines/evaluation/test_phase34_cprime_placement_mcts.py \\
+python -m pytest -q \
+  tests/pipelines/evaluation/test_phase34_cprime_placement_mcts.py \
   tests/pipelines/evaluation/test_phase34_cue_placement.py
 
 set -o pipefail
-python -u -m scripts.experiments.diagnose_phase34_cprime_placement_mcts \\
-  --evaluation-dir artifacts/runs/phase31_C_vs_Cprime_32pairs_v1 \\
-  --root-diagnostic-dir artifacts/runs/phase31_C_vs_Cprime_mcts_diag_16_v1 \\
-  --device cuda \\
-  --output-dir artifacts/runs/phase34_Cprime_original_scratch_mcts_3_v1 \\
+python -u -m scripts.experiments.diagnose_phase34_cprime_placement_mcts \
+  --evaluation-dir artifacts/runs/phase31_C_vs_Cprime_32pairs_v1 \
+  --root-diagnostic-dir artifacts/runs/phase31_C_vs_Cprime_mcts_diag_16_v1 \
+  --device cuda \
+  --output-dir artifacts/runs/phase34_Cprime_original_scratch_mcts_3_v1 \
   2>&1 | tee phase34_Cprime_original_scratch_mcts_3_v1.log
 ```
 
