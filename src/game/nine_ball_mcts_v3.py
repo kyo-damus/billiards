@@ -44,6 +44,10 @@ class SearchEdge:
     invalid_reason: str | None = None
     plan: object | None = None
     cue_clearance_trials: int = 0
+    # First physical transition outcome, not a value-network prediction.
+    # None: non-physical rule choice, unexecuted, or legacy test double.
+    observed_foul: bool | None = None
+    observed_foul_reasons: tuple[str, ...] = ()
 
     @property
     def q(self):
@@ -76,6 +80,7 @@ class NineBallMCTS:
         c_puct=1.5,
         gamma=0.99,
         root_min_visits=1,
+        root_foul_guard=False,
         learned_safety=False,
         learned_break=False,
         outcome_position=False,
@@ -104,6 +109,7 @@ class NineBallMCTS:
         self.c_puct = c_puct
         self.gamma = gamma
         self.root_min_visits = root_min_visits
+        self.root_foul_guard = bool(root_foul_guard)
         self.learned_safety = learned_safety
         self.learned_break = learned_break
         self.outcome_position = outcome_position
@@ -243,6 +249,10 @@ class NineBallMCTS:
             edge.invalid_reason = str(exc)
             return False
         edge.plan = plan
+        edge.observed_foul = (
+            bool(outcome.foul) if hasattr(outcome, "foul") else None
+        )
+        edge.observed_foul_reasons = tuple(getattr(outcome, "foul_reasons", ()))
         edge.child = SearchNode(
             state=outcome.next_state,
             context=outcome.next_context,
@@ -394,14 +404,30 @@ class NineBallMCTS:
         valid_edges = [e for e in root.edges if e.invalid_reason is None]
         if not valid_edges:
             raise InvalidPhysicalTransition("No executable root candidate")
+        # Opt-in legality guard: use physical outcomes *already computed*
+        # during root MCTS. Unknown/unvisited edges are not assumed safe.
+        # If all executable root choices foul, preserve the existing choice.
+        guard_eligible = [
+            e for e in valid_edges if e.observed_foul is False
+        ] if self.root_foul_guard else []
+        final_edges = guard_eligible or valid_edges
         # Resolve visit ties by observed parent-perspective Q, then prior.
-        chosen = max(valid_edges, key=lambda e: (e.visits, e.q, e.prior))
+        chosen = max(final_edges, key=lambda e: (e.visits, e.q, e.prior))
         self.last_plan = chosen.plan
         self.last_report = {
             "simulations": len(accepted_paths),
             "requested_simulations": self.simulations,
             "rejected_invalid_simulations": rejected,
             "discarded_invalidated_simulations": attempts - rejected - len(accepted_paths),
+            "root_foul_guard": self.root_foul_guard,
+            "root_foul_guard_applied": bool(guard_eligible),
+            "root_foul_guard_fallback": bool(
+                self.root_foul_guard and not guard_eligible
+            ),
+            "root_observed_foul": [e.observed_foul for e in root.edges],
+            "root_observed_foul_reasons": [
+                list(e.observed_foul_reasons) for e in root.edges
+            ],
             "root_invalid_reasons": [
                 e.invalid_reason for e in root.edges
             ],
