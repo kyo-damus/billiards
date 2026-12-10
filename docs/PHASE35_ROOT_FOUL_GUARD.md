@@ -80,3 +80,74 @@ avoids these particular fouls, but cannot establish robust match strength.
 A fresh-seed, paired head-to-head evaluation is needed before judging
 whether the guard is beneficial. Only then decide if better physics-aware
 evaluation or Micro/State-V retraining is warranted.
+
+
+## Next: fresh-seed paired match evaluation
+
+The 3-board replay **completed 3/3**. Before guard, C-prime with geometry
+scratched twice; with guard, 0/3. The selected Macro goal changed on two
+boards; guard was active on all three; there was no fallback.
+
+The matched-board replay is only a targeted mechanism test. Use the
+predefined paired-match runner below for the next stage.
+
+**Isolated guard ablation**: both sides are **identical C-prime**
+Micro/Policy/State V, both use the **same geometry placement**, both
+use the same MCTS settings and rules. The sole difference is the boolean
+`root_foul_guard`. A guarded choice may reject a deliberately strategic
+foul; use full-match win rate alongside fouls and legal pots.
+
+```bash
+cd ~/research_phase35
+git pull --ff-only origin phase35-root-foul-guard-v1
+source ~/miniconda3/etc/profile.d/conda.sh
+conda activate bill_sub1
+export CUDA_DEVICE_ORDER=PCI_BUS_ID
+export CUDA_VISIBLE_DEVICES=7
+export BILLIARDS_FASTFIZ_BUILD_DIR=/tmp/billiards-fastfiz-wpa-phase22
+
+python -m pytest -q \
+  tests/pipelines/evaluation/test_phase35_root_foul_guard.py \
+  tests/unit/game/test_nine_ball_mcts_v3.py
+
+manifest=artifacts/runs/phase29_macro_fixed_micro100k_512x4_v1/run_manifest.json
+cprime=artifacts/runs/phase31_value_only_64x2_v1/iteration_001/qv/state_v_v3.pt
+set -o pipefail
+python -u -m scripts.experiments.eval_phase35_root_foul_guard \
+  --training-manifest "$manifest" \
+  --cprime-value-checkpoint "$cprime" \
+  --comparison guard_only \
+  --pairs 1 --start-seed 1730000 \
+  --device cuda \
+  --output-dir artifacts/runs/phase35_Cprime_guard_only_1pair_v1 \
+  2>&1 | tee phase35_Cprime_guard_only_1pair_v1.log
+```
+
+The smoke uses one pair (two breaker-balanced matches), so do not
+interpret it as significant evidence. For broader development data, use
+a separate prespecified seed range (e.g. `--pairs 8 --start-seed
+1731000`) and a new output directory, rather than reusing a run
+whose `--pairs` is part of its configuration.
+
+**Recovery relative to original Phase31 C**: to address the actual
+55–9 regression, the runner also accepts `--comparison recovery_vs_C`.
+It pairs **original C + legacy cue placement + no guard** against
+**C-prime + geometry placement + guard**. This assesses the
+*combined* intervention's win rate; it does not isolate geometry or
+guard individually. Use new evaluation seeds (e.g. 1740000) and a
+new output directory. Do not claim the original 55–9 comparison has
+been reversed from the selected three boards alone.
+
+Both modes save SHA-256-pinned checkpoints, rules, split, seeds,
+breaker-balanced pairs, full trajectories, and:
+- `physical_shot_outcomes`: total shots, fouls, cue scratches,
+  wrong-ball-first, legal target pots, shots after ball in hand;
+- `root_guard_active`: number of physical shots where the guard had
+  at least one confirmed non-foul root edge;
+- `root_guard_changed_decision` and
+  `root_guard_prevented_immediate_foul`: reconstructed from saved
+  unguarded (visits, Q, prior) decision using the *same* root;
+- `root_guard_fallback`: no confirmed legal root edge was available.
+
+Use `--resume` with identical arguments if interrupted, but do not
+delete or overwrite previous experiments.
