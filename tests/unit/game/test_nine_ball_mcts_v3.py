@@ -356,3 +356,71 @@ def test_post_break_choice_changes_player_without_a_physical_shot():
     assert back.child.state.current_player == 1
     assert back.child.context.push_out_available
     assert not physics.restored
+
+
+def test_opt_in_root_foul_guard_uses_cached_physical_legality(monkeypatch):
+    """The same PUCT visits choose differently only at the root decision."""
+    scratch = NineBallGoal("DIRECT_ATTACK", 1, 0)
+    legal = NineBallGoal("DIRECT_ATTACK", 1, 1)
+    root = SimpleNamespace(current_player=0, ball_in_hand=False)
+    opponent = SimpleNamespace(current_player=1, ball_in_hand=False)
+    self_turn = SimpleNamespace(current_player=0, ball_in_hand=False)
+    monkeypatch.setattr(
+        module, "generate_nine_ball_goals",
+        lambda state, **kwargs: (scratch, legal),
+    )
+    monkeypatch.setattr(
+        NineBallMCTS, "_leaf_value",
+        lambda self, node: -0.8 if node.state is opponent else 0.2,
+    )
+
+    class Rules:
+        def apply(self, before, physical, context):
+            foul = physical.shot == 0
+            return SimpleNamespace(
+                next_state=opponent if foul else self_turn,
+                next_context=context, rack_winner=None, foul=foul,
+                foul_reasons=("cue_scratch",) if foul else (),
+            )
+
+    options = dict(
+        simulator=FakePhysics(), rules=Rules(), simulations=8,
+        max_depth=1, gamma=1.0, root_min_visits=1,
+    )
+    original = NineBallMCTS(FakeMicro(), root_foul_guard=False, **options)
+    protected = NineBallMCTS(FakeMicro(), root_foul_guard=True, **options)
+
+    assert original.search(root, NineBallContext()) == scratch
+    assert protected.search(root, NineBallContext()) == legal
+    assert original.last_report["root_visits"] == protected.last_report["root_visits"]
+    assert original.last_report["root_empirical_q"] == protected.last_report["root_empirical_q"]
+    assert original.last_report["root_observed_foul"] == [True, False]
+    assert protected.last_report["root_observed_foul_reasons"] == [["cue_scratch"], []]
+    assert protected.last_report["root_foul_guard_applied"] is True
+    assert protected.last_report["root_foul_guard_fallback"] is False
+
+
+def test_root_foul_guard_preserves_choice_when_all_valid_actions_foul(monkeypatch):
+    first = NineBallGoal("DIRECT_ATTACK", 1, 0)
+    second = NineBallGoal("DIRECT_ATTACK", 1, 1)
+    root = SimpleNamespace(current_player=0, ball_in_hand=False)
+    reply = SimpleNamespace(current_player=1, ball_in_hand=False)
+    monkeypatch.setattr(
+        module, "generate_nine_ball_goals",
+        lambda state, **kwargs: (first, second),
+    )
+    monkeypatch.setattr(NineBallMCTS, "_leaf_value", lambda self, node: -0.5)
+
+    class Rules:
+        def apply(self, before, physical, context):
+            return SimpleNamespace(
+                next_state=reply, next_context=context, rack_winner=None,
+                foul=True, foul_reasons=("cue_scratch",),
+            )
+
+    options = dict(simulator=FakePhysics(), rules=Rules(), simulations=2, max_depth=1)
+    original = NineBallMCTS(FakeMicro(), root_foul_guard=False, **options)
+    protected = NineBallMCTS(FakeMicro(), root_foul_guard=True, **options)
+    assert original.search(root, NineBallContext()) == protected.search(root, NineBallContext())
+    assert protected.last_report["root_foul_guard_fallback"] is True
+    assert protected.last_report["root_foul_guard_applied"] is False
