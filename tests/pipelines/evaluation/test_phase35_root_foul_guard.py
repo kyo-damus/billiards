@@ -133,6 +133,18 @@ def test_checkpoint_and_placement_isolation(monkeypatch):
         "cue_placement_mode": "geometry", "root_foul_guard": True,
     }
 
+    k = runner._make_configuration(
+        SimpleNamespace(comparison="kick_recovery_only", **base), training, variants,
+        {"path": "split.json", "sha256": "split"}
+    )
+    assert k["checkpoints"]["base"] == k["checkpoints"]["final"] == c
+    assert k["agent_modes"]["base"] == {
+        "cue_placement_mode": "geometry", "root_foul_guard": True,
+        "kick_recovery": False,
+    }
+    assert k["agent_modes"]["final"] == dict(k["agent_modes"]["base"], kick_recovery=True)
+    assert k["comparison"] == "phase38_kick_recovery_only"
+
 
 def test_invalid_comparison_refused_without_side_effects():
     from types import SimpleNamespace
