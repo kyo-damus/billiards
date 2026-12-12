@@ -74,3 +74,36 @@ different physical shot. If coverage is poor, investigate obstruction,
 kick/bank shot candidates and Micro training on hard states. Even a high
 legal recovery rate will need independent match evaluation and may not
 improve strategic shot quality.
+
+
+## Phase37b: kick routes and native cue clearance
+
+Phase37 recovered only 8/32 boards (local 4/32, geometry 8/32,
+union 8/32), with 24 unresolved. There were 193/768 local and
+280/768 geometry invalid transitions. These results do not support
+integrating both original proposal pools into live MCTS yet.
+
+Phase37b reuses the exact 32 recorded source boards, verifies baseline
+reproduction, tallies the saved invalid-transition error strings,
+and compares up to 48 one-cushion reflected aim proposals and up to
+24 elevated cue-clearance retries on previously rejected cue-stick
+collision proposals. A legal verified kick requires native cue-ball
+rail contact before first cue-object contact. Direct-center obstruction
+is only a geometric proxy. The reflected paths approximate cushion
+dynamics; they are not guaranteed feasible.
+
+```bash
+cd ~/research_phase37
+git pull --ff-only origin phase37-legal-shot-recovery-v1
+python -m pytest -q tests/pipelines/evaluation/test_phase37b_kick_clearance.py
+set -o pipefail
+python -u -m scripts.experiments.diagnose_phase37b_kick_clearance \
+  --phase37-dir artifacts/runs/phase37_legal_shot_recovery_32boards_v1 \
+  --kick-budget 48 --clearance-budget 24 \
+  --output-dir artifacts/runs/phase37b_kick_clearance_32boards_v1 \
+  2>&1 | tee phase37b_kick_clearance_32boards_v1.log
+```
+
+No GPU, checkpoint loading, training, or live MCTS changes. At most
+32*(1+48+24) physical attempts. The results are development-selected
+board coverage, not independent test-set performance.
