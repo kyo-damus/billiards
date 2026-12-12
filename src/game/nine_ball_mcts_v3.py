@@ -48,6 +48,7 @@ class SearchEdge:
     # None: non-physical rule choice, unexecuted, or legacy test double.
     observed_foul: bool | None = None
     observed_foul_reasons: tuple[str, ...] = ()
+    requires_verified_kick: bool = False
 
     @property
     def q(self):
@@ -241,12 +242,17 @@ class NineBallMCTS:
                 simulate_nine_ball_shot, self.simulator, self.rules, node.state, node.context,
                 target_ball=plan.target_ball, declared_push_out=edge.goal.kind == "PUSH_OUT",
             )
-            shot, _, outcome, trials = simulate_with_cue_clearance(
+            shot, physical, outcome, trials = simulate_with_cue_clearance(
                 lambda shot: simulate(shot=shot), plan.shot,
             )
             edge.cue_clearance_trials += trials
             if trials:
                 plan = replace(plan, shot=shot)
+            if edge.requires_verified_kick:
+                from src.game.nine_ball_kick_recovery import verified_kick
+                if outcome.foul or not verified_kick(physical):
+                    edge.invalid_reason = "verified kick recovery replay mismatch"
+                    return False
         except InvalidPhysicalTransition as exc:
             if isinstance(exc, CueClearanceExhausted):
                 edge.cue_clearance_trials += exc.trials
@@ -413,6 +419,7 @@ class NineBallMCTS:
             "attempted": False, "selected": False, "probes": 0,
             "invalid": 0, "legal_verified": 0, "candidates": 0,
             "extra_simulations": 0, "error": None,
+            "initial_simulations": len(accepted_paths),
         }
         # Ordinary physical shots only, when no legal root edge survived.
         # Keep the original tree if the recovery search cannot succeed.
@@ -433,7 +440,8 @@ class NineBallMCTS:
                 rescue_root = SearchNode(
                     state=state, context=context, match_position=root.match_position,
                     expanded=True,
-                    edges=[SearchEdge(goal=g, prior=1.0 / len(goals)) for g in goals],
+                    edges=[SearchEdge(goal=g, prior=1.0 / len(goals),
+                                      requires_verified_kick=True) for g in goals],
                 )
                 try:
                     extra_paths, extra_attempts, extra_rejected = self._run_simulations(rescue_root)
