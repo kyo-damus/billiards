@@ -29,7 +29,7 @@ from src.game.nine_ball_rack_split import load_rack_layout_split
 from src.pipelines.experiment_io import lock_run, write_experiment_json
 
 CPRIME_SHA256 = "3743d650f09644ab7603133fdafbae7c733ec16da986c2b19b07f9f9fd7a9533"
-COMPARISONS = ("guard_only", "recovery_vs_C", "value_only_guarded")
+COMPARISONS = ("guard_only", "recovery_vs_C", "value_only_guarded", "kick_recovery_only")
 
 
 def _reference_choice(report):
@@ -57,7 +57,10 @@ def _shot_outcomes(output_dir):
             legal_target_pots=0, ball_in_hand_shots=0, root_guard_active=0,
             root_guard_fallback=0, root_guard_changed_decision=0,
             root_guard_prevented_immediate_foul=0, root_unknown_foul=0,
-            missing_root_reports=0,
+            missing_root_reports=0, kick_recovery_attempted=0,
+            kick_recovery_selected=0, kick_recovery_selected_foul=0,
+            kick_recovery_probes=0, kick_recovery_legal_verified=0,
+            kick_recovery_extra_simulations=0,
         )
         for side in ("base", "final")
     }
@@ -90,6 +93,15 @@ def _shot_outcomes(output_dir):
                 x["root_guard_active"] += 1
             if search.get("root_foul_guard_fallback", False):
                 x["root_guard_fallback"] += 1
+            recovery = search.get("kick_recovery") or {}
+            x["kick_recovery_attempted"] += int(recovery.get("attempted", False))
+            x["kick_recovery_selected"] += int(recovery.get("selected", False))
+            x["kick_recovery_selected_foul"] += int(
+                recovery.get("selected", False) and outcome["foul"]
+            )
+            x["kick_recovery_probes"] += recovery.get("probes", 0)
+            x["kick_recovery_legal_verified"] += recovery.get("legal_verified", 0)
+            x["kick_recovery_extra_simulations"] += recovery.get("extra_simulations", 0)
             chosen = search["chosen_index"]
             fouls = search["root_observed_foul"]
             if fouls[chosen] is None:
@@ -121,6 +133,14 @@ def _make_configuration(args, training, variants, split_record):
         modes = {
             "base": {"cue_placement_mode": "legacy", "root_foul_guard": False},
             "final": {"cue_placement_mode": "geometry", "root_foul_guard": True},
+        }
+    elif args.comparison == "kick_recovery_only":
+        # C is the provisional reference. Both sides have the same weights,
+        # geometric placement and foul guard; only root kick recovery varies.
+        models = {"base": cmodel, "final": cmodel}
+        modes = {
+            "base": {"cue_placement_mode": "geometry", "root_foul_guard": True, "kick_recovery": False},
+            "final": {"cue_placement_mode": "geometry", "root_foul_guard": True, "kick_recovery": True},
         }
     elif args.comparison == "value_only_guarded":
         models = {"base": cmodel, "final": cprime}
@@ -155,7 +175,7 @@ def _make_configuration(args, training, variants, split_record):
     }
     config = {
         "evaluation_git_commit": _git_commit(),
-        "comparison": "phase35_" + args.comparison,
+        "comparison": ("phase38_" if args.comparison == "kick_recovery_only" else "phase35_") + args.comparison,
         "training_git_commit": training.get("source_git_commit"),
         "training_manifest": str(args.training_manifest),
         "value_cprime_expected_sha256": CPRIME_SHA256,
@@ -175,7 +195,7 @@ def _make_configuration(args, training, variants, split_record):
 
 def evaluate(args, *, agent_factory=None, simulator_factory=None):
     if args.comparison not in COMPARISONS:
-        raise ValueError("comparison must be guard_only, recovery_vs_C, or value_only_guarded")
+        raise ValueError(f"comparison must be one of {COMPARISONS}")
     if args.pairs < 1 or args.start_seed < 0:
         raise ValueError("pairs must be positive and seed must be nonnegative")
     if args.device == "cuda":
@@ -232,6 +252,7 @@ def evaluate(args, *, agent_factory=None, simulator_factory=None):
                     state_value_checkpoint=model["state_v"]["path"],
                     cue_placement_mode=config["agent_modes"][label]["cue_placement_mode"],
                     root_foul_guard=config["agent_modes"][label]["root_foul_guard"],
+                    kick_recovery=config["agent_modes"][label].get("kick_recovery", False),
                     device=args.device,
                     layout_split=split,
                     **config["search"],
