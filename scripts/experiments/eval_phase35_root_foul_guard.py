@@ -60,7 +60,8 @@ def _shot_outcomes(output_dir):
             missing_root_reports=0, kick_recovery_attempted=0,
             kick_recovery_selected=0, kick_recovery_selected_foul=0,
             kick_recovery_probes=0, kick_recovery_legal_verified=0,
-            kick_recovery_extra_simulations=0,
+            kick_recovery_extra_simulations=0, kick_recovery_search_failed=0,
+            kick_recovery_selected_verified_live=0,
         )
         for side in ("base", "final")
     }
@@ -96,6 +97,16 @@ def _shot_outcomes(output_dir):
             recovery = search.get("kick_recovery") or {}
             x["kick_recovery_attempted"] += int(recovery.get("attempted", False))
             x["kick_recovery_selected"] += int(recovery.get("selected", False))
+            x["kick_recovery_search_failed"] += int(bool(recovery.get("error")))
+            if recovery.get("selected", False):
+                events = row["physical"].get("events", [])
+                hits = [e["time_s"] for e in events if e["kind"] == "BALL_COLLISION"
+                        and (e["ball1"] == 0 or e["ball2"] == 0)]
+                verified = bool(hits and any(
+                    e["kind"] == "RAIL_COLLISION" and e["ball1"] == 0
+                    and e["time_s"] < min(hits) for e in events
+                ))
+                x["kick_recovery_selected_verified_live"] += int(verified and not outcome["foul"])
             x["kick_recovery_selected_foul"] += int(
                 recovery.get("selected", False) and outcome["foul"]
             )
