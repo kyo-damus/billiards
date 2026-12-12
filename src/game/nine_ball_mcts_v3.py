@@ -81,6 +81,7 @@ class NineBallMCTS:
         gamma=0.99,
         root_min_visits=1,
         root_foul_guard=False,
+        kick_recovery=False,
         learned_safety=False,
         learned_break=False,
         outcome_position=False,
@@ -110,6 +111,9 @@ class NineBallMCTS:
         self.gamma = gamma
         self.root_min_visits = root_min_visits
         self.root_foul_guard = bool(root_foul_guard)
+        self.kick_recovery = bool(kick_recovery)
+        if self.kick_recovery and not self.root_foul_guard:
+            raise ValueError("kick_recovery requires root_foul_guard")
         self.learned_safety = learned_safety
         self.learned_break = learned_break
         self.outcome_position = outcome_position
@@ -368,22 +372,8 @@ class NineBallMCTS:
         accepted_paths.append(backup)
         return True
 
-    def search(self, state, context=None, match_position=None):
-        self.last_plan = None
-        self.last_report = None
-        self.last_root = None
-        if state.ball_in_hand:
-            raise ValueError("Live match must place cue ball before searching")
-        context = NineBallContext() if context is None else context
-        if self.match_aware and (match_position is None or match_position.winner is not None):
-            raise ValueError("Match-aware MCTS requires an unfinished match position")
-        if self.match_aware and self.value is not None and not self.rack_value:
-            digest = hashlib.blake2b(state.ball_positions.tobytes(), digest_size=8).digest()
-            self._bootstrap_seed = int.from_bytes(digest, "little")
-        root = SearchNode(
-            state=state, context=context, match_position=match_position if self.match_aware else None,
-        )
-        self._expand(root)
+    def _run_simulations(self, root):
+        """Run the normal bounded PUCT budget on one initialized tree."""
         accepted_paths = []
         attempts, rejected = 0, 0
         # Each rejected attempt invalidates an edge; future attempts
@@ -400,6 +390,62 @@ class NineBallMCTS:
             attempts += 1
             if not self._simulate(root, accepted_paths):
                 rejected += 1
+        return accepted_paths, attempts, rejected
+
+    def search(self, state, context=None, match_position=None):
+        self.last_plan = None
+        self.last_report = None
+        self.last_root = None
+        if state.ball_in_hand:
+            raise ValueError("Live match must place cue ball before searching")
+        context = NineBallContext() if context is None else context
+        if self.match_aware and (match_position is None or match_position.winner is not None):
+            raise ValueError("Match-aware MCTS requires an unfinished match position")
+        if self.match_aware and self.value is not None and not self.rack_value:
+            digest = hashlib.blake2b(state.ball_positions.tobytes(), digest_size=8).digest()
+            self._bootstrap_seed = int.from_bytes(digest, "little")
+        root = SearchNode(
+            state=state, context=context, match_position=match_position if self.match_aware else None,
+        )
+        self._expand(root)
+        accepted_paths, attempts, rejected = self._run_simulations(root)
+        recovery = {
+            "attempted": False, "selected": False, "probes": 0,
+            "invalid": 0, "legal_verified": 0, "candidates": 0,
+            "extra_simulations": 0, "error": None,
+        }
+        # Ordinary physical shots only, when no legal root edge survived.
+        # Keep the original tree if the recovery search cannot succeed.
+        if (self.kick_recovery and not state.break_shot
+                and context.pending_choice is None
+                and not any(e.invalid_reason is None and e.observed_foul is False
+                            for e in root.edges)):
+            from src.game.nine_ball_kick_recovery import legal_kick_goals
+            recovery["attempted"] = True
+            old_edges = [e for e in root.edges if e.invalid_reason is None and e.plan is not None]
+            original = max(old_edges, key=lambda e: (e.visits, e.q, e.prior)) if old_edges else None
+            goals, probe_report = legal_kick_goals(
+                self.simulator, self.rules, state, context,
+                baseline=original.plan.shot if original is not None else None,
+            )
+            recovery.update(probe_report)
+            if goals:
+                rescue_root = SearchNode(
+                    state=state, context=context, match_position=root.match_position,
+                    expanded=True,
+                    edges=[SearchEdge(goal=g, prior=1.0 / len(goals)) for g in goals],
+                )
+                try:
+                    extra_paths, extra_attempts, extra_rejected = self._run_simulations(rescue_root)
+                except InvalidPhysicalTransition as exc:
+                    recovery["error"] = str(exc)
+                else:
+                    recovery["extra_simulations"] = len(extra_paths)
+                    if any(e.invalid_reason is None and e.observed_foul is False
+                           and e.visits > 0 for e in rescue_root.edges):
+                        root = rescue_root
+                        accepted_paths, attempts, rejected = extra_paths, extra_attempts, extra_rejected
+                        recovery["selected"] = True
         self.last_root = root
         valid_edges = [e for e in root.edges if e.invalid_reason is None]
         if not valid_edges:
@@ -420,6 +466,9 @@ class NineBallMCTS:
             "rejected_invalid_simulations": rejected,
             "discarded_invalidated_simulations": attempts - rejected - len(accepted_paths),
             "root_foul_guard": self.root_foul_guard,
+            "kick_recovery_enabled": self.kick_recovery,
+            "kick_recovery": recovery,
+            "root_prior_source": "uniform_verified_kicks" if recovery["selected"] else "original",
             "root_foul_guard_applied": bool(guard_eligible),
             "root_foul_guard_fallback": bool(
                 self.root_foul_guard and not guard_eligible
