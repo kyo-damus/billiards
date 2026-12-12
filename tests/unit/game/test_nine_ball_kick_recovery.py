@@ -67,9 +67,12 @@ def test_root_recovery_runs_only_for_guard_fallback(
 
     def simulate(*a, shot, **kw):
         foul = shot.azimuth_deg == 0 and not ordinary_legal
-        return None, NS(foul=foul, foul_reasons=("wrong_ball_first",) if foul else (),
-                        next_state=root, next_context=NineBallContext(),
-                        rack_winner=1 if foul else 0)
+        physical = NS(events=[
+            event("RAIL_COLLISION", 1, 0), event("BALL_COLLISION", 2, 0, 1),
+        ])
+        return physical, NS(foul=foul, foul_reasons=("wrong_ball_first",) if foul else (),
+                            next_state=root, next_context=NineBallContext(),
+                            rack_winner=1 if foul else 0)
 
     def propose(*a, **kw):
         calls.append(True)
