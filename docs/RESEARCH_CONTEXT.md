@@ -695,3 +695,27 @@ python -m scripts.eval_nine_ball_micro_v3 \
 - DGXのブレイク固定1,000 stepでは、Phase23と全56ケースでブレイクの結果が一致（合法11件）。位置取り達成は2→8件、直接攻撃の指定入球は21→17件、守備達成は61→52件（各256件）。通常ショットの物理棄却は5→138件（各768件）。ブレイク固定版と旧500 step版（140件）で記録された物理棄却はすべてキュー干渉 `precondition=128, placement=0`。
 - `scripts.eval_nine_ball_micro_v3 --cue-clearance-retry` は対戦MCTSと同じ仰角・撞点等の再試行を使う。初回干渉 `initial_cue_obstructions`、再試行で実行 `recovered_executable`、合法に回復 `recovered_legal`、再試行後も未実行 `physics_rejected` を区別する。補正前のActor出力は従来どおりフラグなしで比較する。
 - 学習率を比較する場合は同じPhase23起点・固定ブレイク・学習データ・seedで2ジョブを走らせる。最初の比較は各5,000ステップ、学習率は `3e-4` と `1e-4`。評価はPhase25の同じ盤面とGoalで、補正なし・ありの両方を保存する。
+
+
+## 2026-12-13 最新の研究状態（Phase38、旧節より優先）
+
+詳細な引き継ぎ正本: [CHAT_HANDOFF_PHASE38_20261213.md](CHAT_HANDOFF_PHASE38_20261213.md)。
+最新作業ブランチは `phase38-kick-recovery-integration-v1`。
+Phase28aでMicroを100,000 steps学習し、固定MicroでPhase28bの512試合、
+Phase29の512試合×4反復を実施。学習後モデルの初期モデルへの勝敗は58勝5敗。
+Phase31のC/C′は共通Micro・Phase28bの上位方策で、状態価値ネットワークのみ異なる。
+C′の64試合×2反復の追加学習で最新検証MSEは改善したが、Cとの対戦は9勝55敗。
+Phase34の幾何学的手球配置、Phase35の反則ガードを導入。
+Phase35のガード単独比較は10勝6敗、元のCとの比較は4勝12敗。
+Phase36でC/C′の配置・ガードを統一するとC9勝/C′7勝（16試合）。
+4686ガード適用ショットで実ファウル0、残る619フォールバックは全てファウル。
+Phase37の失敗選択32局面で局所補正/直狙いの合法発見unionは8/32。
+Phase37bで実イベント確認済み合法キック24/32、前回未解決24中16回復、
+直接中心経路遮蔽31/32。これらは同一開発盤面でのcoverageであって独立勝率ではない。
+Phase38のroot限定キック救済をGitHubに実装済み、既定OFF、DGX検証は未報告。
+次の作業は [PHASE38_KICK_RECOVERY_INTEGRATION.md](PHASE38_KICK_RECOVERY_INTEGRATION.md)
+の関連pytestとC対同じC+救済の1ペアsmoke。学習再開はまだ行わない。
+救済の明示的物理ショット・暫定SAFETY Goal・一様priorを既存の教師契約へ
+無条件に流さず、行動と教師の整合性を設計する。Position Attackの停止位置精度、
+ブレイクの3ボール要件（Phase36で152/222未達）、状態価値較正は残課題。
+詳細なチェックポイント、実験の限界、DGX環境、保全方針は引き継ぎ正本参照。
