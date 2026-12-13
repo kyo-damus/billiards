@@ -1,3 +1,31 @@
+# 最新のチャット移行用プロンプト（2026-12-13 / Phase38）
+
+以下を修士研究プロジェクト内の新チャットに貼る。旧Phase15等の引き継ぎはこの下に履歴として保存。
+
+---
+
+修士研究「9-ballビリヤードの階層型強化学習」の実装の続きです。
+チャット上限による移行のため、研究を最初から設計し直さないでください。
+
+- GitHub: https://github.com/kyo-damus/billiards
+- 最新ブランチ: `phase38-kick-recovery-integration-v1`
+- 引き継ぎ正本: https://github.com/kyo-damus/billiards/blob/phase38-kick-recovery-integration-v1/docs/CHAT_HANDOFF_PHASE38_20261213.md
+- 実装と実行手順: https://github.com/kyo-damus/billiards/blob/phase38-kick-recovery-integration-v1/docs/PHASE38_KICK_RECOVERY_INTEGRATION.md
+- 全体記録: `docs/RESEARCH_CONTEXT.md`（最新節を優先）
+
+まず上記文書と最新ソース・テストを確認してください。
+Phase37bでは32失敗局面のうち24局面で合法キックを発見し、前回未解決の24局面中16局面を回復しました。
+Phase38のroot限定キック救済はGitHub実装済みですが、DGX上のテスト・対戦は未確認です。
+次は関連pytestと、同じCモデル・幾何配置・反則ガードを固定した救済OFF/ONの1ペアsmokeから進めてください。
+既存モデル・実験結果を保護し、別ブランチと新しい出力先を使ってください。
+救済軌跡は教師契約の整合性を設計するまで学習に投入しないでください。
+共有GPUの空き状況を考慮し、指定するGPU番号は明示し、全テストではなく関連テストを提示してください。
+実装・小規模検証をスムーズに進め、根拠のない大規模再学習や診断の繰り返しは避けてください。
+
+---
+
+## 以下は過去の引き継ぎ履歴（現在地ではない）
+
 # 新しいChatGPTチャットへの引き継ぎ用・最初のプロンプト
 
 > **最新優先（2026-11-11）:** このファイルの2026-11-09頃の履歴は残していますが、現在の引き継ぎの正本は **[Phase15最新引き継ぎ](CHAT_HANDOFF_PHASE15_20261111.md)** です。必ずこのリンクを最初に読み、記載の新しい実行結果を優先してください。
