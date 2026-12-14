@@ -69,3 +69,9 @@ win-rate claims. Compare attempted vs selected, selected vs live verified,
 selected fouls, failed re-searches, and total foul rates; preserve all
 prior outputs. Guard selection-change counters measure only the chosen
 root's own visits/Q/prior, so recovery interventions have separate counts.
+
+
+## DGX reported results (2026-12-14)
+
+1 pair, seed 1760000: 2/2 completed, recovery 2 wins, fouls 36/292 vs 9/340; selected 31 of 40 attempts, all 31 verified live, no selected fouls or re-search errors.
+8 pairs, seed 1761000: 16/16 completed, recovery 13 wins vs 3; paired wins 6/8, split 1/8, lost both 1/8. Fouls 349/2542 vs 56/2657, legal target pots 512 vs 614. Selected 231 of 287 attempts, all 231 verified live, zero selected fouls and re-search errors. 13728 probes and 5544 extra simulations. Development evaluation only, not equal compute or final independent validation. Related pytest output not reported. Phase38 development evaluation complete; keep original checkpoints and runs.

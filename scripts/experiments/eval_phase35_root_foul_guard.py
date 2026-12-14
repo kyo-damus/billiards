@@ -29,7 +29,7 @@ from src.game.nine_ball_rack_split import load_rack_layout_split
 from src.pipelines.experiment_io import lock_run, write_experiment_json
 
 CPRIME_SHA256 = "3743d650f09644ab7603133fdafbae7c733ec16da986c2b19b07f9f9fd7a9533"
-COMPARISONS = ("guard_only", "recovery_vs_C", "value_only_guarded", "kick_recovery_only")
+COMPARISONS = ("guard_only", "recovery_vs_C", "value_only_guarded", "kick_recovery_only", "position_witness_only")
 
 
 def _reference_choice(report):
@@ -62,6 +62,9 @@ def _shot_outcomes(output_dir):
             kick_recovery_probes=0, kick_recovery_legal_verified=0,
             kick_recovery_extra_simulations=0, kick_recovery_search_failed=0,
             kick_recovery_selected_verified_live=0,
+            position_selected=0, position_exact_pot=0, position_success=0,
+            position_witness_selected=0, position_witness_failed=0,
+            position_witness_selected_foul=0, position_witness_verified_live=0,
         )
         for side in ("base", "final")
     }
@@ -113,6 +116,35 @@ def _shot_outcomes(output_dir):
             x["kick_recovery_probes"] += recovery.get("probes", 0)
             x["kick_recovery_legal_verified"] += recovery.get("legal_verified", 0)
             x["kick_recovery_extra_simulations"] += recovery.get("extra_simulations", 0)
+            position = search.get("chosen_position_execution")
+            if position is not None:
+                x["position_selected"] += 1
+                # Decode the logged region, not a predicted success flag.
+                from src.common.table import TABLE_WIDTH, TABLE_LENGTH
+                import math
+                action = row["chosen_action"]
+                g = action["goal_v3"]
+                before, after = row["state"], row["next_state"]
+                target = action["target_ball"]
+                numbers = before["ball_numbers"]
+                idx = numbers.index(target)
+                next_ball = min((n for n, pocket in zip(numbers, before["pocket_indices"])
+                                 if n != 0 and n != target and pocket < 0), default=None)
+                exact = (not outcome["foul"] and
+                         after["pocket_indices"][idx] == action["target_pocket"])
+                continues = (exact and not outcome["turn_changed"]
+                             and outcome["rack_winner"] is None and next_ball is not None
+                             and after["pocket_indices"][numbers.index(next_ball)] < 0)
+                stop = (g[26] * TABLE_WIDTH, g[27] * TABLE_LENGTH)
+                radius = g[28] * math.hypot(TABLE_WIDTH, TABLE_LENGTH)
+                success = bool(continues and math.dist(after["positions"][0], stop) <= radius + 1e-6)
+                x["position_exact_pot"] += int(exact)
+                x["position_success"] += int(success)
+                x["position_witness_failed"] += int(position.get("witness_failed", False))
+                if position.get("witness_selected", False):
+                    x["position_witness_selected"] += 1
+                    x["position_witness_selected_foul"] += int(outcome["foul"])
+                    x["position_witness_verified_live"] += int(success)
             chosen = search["chosen_index"]
             fouls = search["root_observed_foul"]
             if fouls[chosen] is None:
@@ -153,6 +185,14 @@ def _make_configuration(args, training, variants, split_record):
             "base": {"cue_placement_mode": "geometry", "root_foul_guard": True, "kick_recovery": False},
             "final": {"cue_placement_mode": "geometry", "root_foul_guard": True, "kick_recovery": True},
         }
+    elif args.comparison == "position_witness_only":
+        models = {"base": cmodel, "final": cmodel}
+        common = {"cue_placement_mode": "geometry", "root_foul_guard": True,
+                  "kick_recovery": True}
+        modes = {"base": dict(common, position_witness_fallback=False),
+                 "final": dict(common, position_witness_fallback=True)}
+        if not settings.get("outcome_position", False):
+            raise ValueError("Position witness comparison requires outcome_position")
     elif args.comparison == "value_only_guarded":
         models = {"base": cmodel, "final": cprime}
         modes = {
@@ -186,7 +226,7 @@ def _make_configuration(args, training, variants, split_record):
     }
     config = {
         "evaluation_git_commit": _git_commit(),
-        "comparison": ("phase38_" if args.comparison == "kick_recovery_only" else "phase35_") + args.comparison,
+        "comparison": ({"position_witness_only": "phase39_", "kick_recovery_only": "phase38_"}.get(args.comparison, "phase35_")) + args.comparison,
         "training_git_commit": training.get("source_git_commit"),
         "training_manifest": str(args.training_manifest),
         "value_cprime_expected_sha256": CPRIME_SHA256,
@@ -264,6 +304,8 @@ def evaluate(args, *, agent_factory=None, simulator_factory=None):
                     cue_placement_mode=config["agent_modes"][label]["cue_placement_mode"],
                     root_foul_guard=config["agent_modes"][label]["root_foul_guard"],
                     kick_recovery=config["agent_modes"][label].get("kick_recovery", False),
+                    **({"position_witness_fallback": config["agent_modes"][label]["position_witness_fallback"]}
+                       if "position_witness_fallback" in config["agent_modes"][label] else {}),
                     device=args.device,
                     layout_split=split,
                     **config["search"],

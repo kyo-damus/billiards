@@ -29,7 +29,9 @@ from src.game.nine_ball_physics_guard import (
     CueClearanceExhausted, InvalidPhysicalTransition, simulate_nine_ball_shot,
     simulate_with_cue_clearance, validate_rack_layout,
 )
-from src.game.nine_ball_position import generate_outcome_position_goals
+from src.game.nine_ball_position import (
+    generate_outcome_position_goals, execute_position_with_witness, position_goal_metrics,
+)
 from src.game.rack_state import TableGameConfig
 
 
@@ -49,6 +51,8 @@ class SearchEdge:
     observed_foul: bool | None = None
     observed_foul_reasons: tuple[str, ...] = ()
     requires_verified_kick: bool = False
+    position_witness: object | None = None
+    position_execution: dict | None = None
 
     @property
     def q(self):
@@ -83,6 +87,7 @@ class NineBallMCTS:
         root_min_visits=1,
         root_foul_guard=False,
         kick_recovery=False,
+        position_witness_fallback=False,
         learned_safety=False,
         learned_break=False,
         outcome_position=False,
@@ -118,6 +123,9 @@ class NineBallMCTS:
         self.learned_safety = learned_safety
         self.learned_break = learned_break
         self.outcome_position = outcome_position
+        self.position_witness_fallback = bool(position_witness_fallback)
+        if self.position_witness_fallback and not self.outcome_position:
+            raise ValueError("position_witness_fallback requires outcome_position")
         self.match_aware = match_aware
         self.rack_value = rack_value
         self.layout_split = layout_split
@@ -146,12 +154,14 @@ class NineBallMCTS:
             if getattr(self.rules, "wpa_break_rules", False)
             and (node.context.pending_choice or node.context.push_out_available) else ()
         )
+        witnesses = {}
         if node.context.pending_choice is not None:
             candidates = rule_actions
         elif self.outcome_position and not node.state.break_shot:
             candidates = generate_outcome_position_goals(
                 node.state, node.context, self.simulator, self.rules,
                 learned_safety=self.learned_safety,
+                **({"witnesses": witnesses} if self.position_witness_fallback else {}),
             )
         else:
             candidates = generate_nine_ball_goals(
@@ -177,7 +187,7 @@ class NineBallMCTS:
                 probabilities = torch.softmax(logits, dim=0)
             priors = probabilities.detach().cpu().numpy()
         node.edges = [
-            SearchEdge(goal=goal, prior=float(prior))
+            SearchEdge(goal=goal, prior=float(prior), position_witness=witnesses.get(goal))
             for goal, prior in zip(candidates, priors)
         ]
         node.expanded = True
@@ -242,12 +252,24 @@ class NineBallMCTS:
                 simulate_nine_ball_shot, self.simulator, self.rules, node.state, node.context,
                 target_ball=plan.target_ball, declared_push_out=edge.goal.kind == "PUSH_OUT",
             )
-            shot, physical, outcome, trials = simulate_with_cue_clearance(
-                lambda shot: simulate(shot=shot), plan.shot,
-            )
+            if edge.position_witness is not None:
+                shot, physical, outcome, trials, report = execute_position_with_witness(
+                    node.state, edge.goal, plan.shot, edge.position_witness,
+                    lambda shot: simulate(shot=shot),
+                )
+                edge.position_execution = report
+            else:
+                shot, physical, outcome, trials = simulate_with_cue_clearance(
+                    lambda shot: simulate(shot=shot), plan.shot,
+                )
             edge.cue_clearance_trials += trials
-            if trials:
+            if shot != plan.shot:
                 plan = replace(plan, shot=shot)
+            if edge.goal.kind == "POSITION_ATTACK" and edge.goal.cue_stop_xy is not None:
+                edge.position_execution = {
+                    **(edge.position_execution or {}),
+                    **position_goal_metrics(node.state, edge.goal, physical, outcome),
+                }
             if edge.requires_verified_kick:
                 from src.game.nine_ball_kick_recovery import verified_kick
                 if outcome.foul or not verified_kick(physical):
@@ -477,6 +499,9 @@ class NineBallMCTS:
             "kick_recovery_enabled": self.kick_recovery,
             "kick_recovery": recovery,
             "root_prior_source": "uniform_verified_kicks" if recovery["selected"] else "original",
+            "position_witness_fallback_enabled": self.position_witness_fallback,
+            "root_position_execution": [edge.position_execution for edge in root.edges],
+            "chosen_position_execution": chosen.position_execution,
             "root_foul_guard_applied": bool(guard_eligible),
             "root_foul_guard_fallback": bool(
                 self.root_foul_guard and not guard_eligible
