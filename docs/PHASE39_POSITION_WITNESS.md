@@ -30,3 +30,8 @@ with the existing Phase29 manifest and Cprime path, --pairs 1 --start-seed 17700
 new output phase39_C_position_witness_1pair_v1. Verify selected witness live
 success, zero witness fouls, completion and no missing root reports.
 No DGX test/evaluation results yet.
+
+
+## DGX results (2026-12-14)
+
+1 pair: 2/2 complete, witness side 2 wins. Position success 1/13 vs 15/15, all 15 witnesses verified live. 8 pairs: 16/16 complete, witness side 14 wins vs 2, 6 both-won pairs and 2 split pairs. Position exact pot 67/100 vs 159/159, full success 7/100 vs 159/159. All 150 selected witnesses verified live, zero witness fouls; 9 successes from the ordinary Micro path (possibly clearance-adjusted). Fouls 88/2865 vs 98/2935. All selected kicks verified live (383 and 337). Development evaluation only; selected goal rates do not measure all Micro candidate performance. Related pytest output not reported. Phase39 development evaluation complete.

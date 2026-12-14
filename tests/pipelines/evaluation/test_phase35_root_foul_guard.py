@@ -156,6 +156,18 @@ def test_checkpoint_and_placement_isolation(monkeypatch):
     assert w["agent_modes"]["final"] == dict(w["agent_modes"]["base"], position_witness_fallback=True)
     assert w["comparison"] == "phase39_position_witness_only"
 
+    training["settings"]["learned_break"] = True
+    b = runner._make_configuration(
+        SimpleNamespace(comparison="break_recovery_only", **base), training, variants,
+        {"path": "split.json", "sha256": "split"},
+    )
+    assert b["checkpoints"]["base"] == b["checkpoints"]["final"] == c
+    assert b["agent_modes"]["base"]["position_witness_fallback"] is True
+    assert b["agent_modes"]["base"]["kick_recovery"] is True
+    assert b["agent_modes"]["base"]["break_recovery"] is False
+    assert b["agent_modes"]["final"] == dict(b["agent_modes"]["base"], break_recovery=True)
+    assert b["comparison"] == "phase40_break_recovery_only"
+
 
 def test_invalid_comparison_refused_without_side_effects():
     from types import SimpleNamespace

@@ -29,7 +29,7 @@ from src.game.nine_ball_rack_split import load_rack_layout_split
 from src.pipelines.experiment_io import lock_run, write_experiment_json
 
 CPRIME_SHA256 = "3743d650f09644ab7603133fdafbae7c733ec16da986c2b19b07f9f9fd7a9533"
-COMPARISONS = ("guard_only", "recovery_vs_C", "value_only_guarded", "kick_recovery_only", "position_witness_only")
+COMPARISONS = ("guard_only", "recovery_vs_C", "value_only_guarded", "kick_recovery_only", "position_witness_only", "break_recovery_only")
 
 
 def _reference_choice(report):
@@ -65,6 +65,12 @@ def _shot_outcomes(output_dir):
             position_selected=0, position_exact_pot=0, position_success=0,
             position_witness_selected=0, position_witness_failed=0,
             position_witness_selected_foul=0, position_witness_verified_live=0,
+            break_shots=0, break_fouls=0, break_three_ball_short=0,
+            break_legal_with_pot=0, break_legal_without_pot=0,
+            break_recovery_attempted=0, break_recovery_selected=0,
+            break_recovery_probes=0, break_recovery_invalid=0,
+            break_recovery_legal_candidates=0, break_recovery_verified_live=0,
+            break_recovery_selected_foul=0, break_recovery_selected_short=0,
         )
         for side in ("base", "final")
     }
@@ -79,6 +85,16 @@ def _shot_outcomes(output_dir):
             x["shots"] += 1
             outcome = row["rule_result"]
             reasons = outcome.get("foul_reasons", [])
+            if row.get("state", {}).get("break_shot", False):
+                x["break_shots"] += 1
+                if outcome["foul"]:
+                    x["break_fouls"] += 1
+                elif outcome.get("illegal_break", False):
+                    x["break_three_ball_short"] += 1
+                elif outcome.get("newly_pocketed"):
+                    x["break_legal_with_pot"] += 1
+                else:
+                    x["break_legal_without_pot"] += 1
             if outcome["foul"]:
                 x["fouls"] += 1
             if "cue_scratch" in reasons:
@@ -116,6 +132,18 @@ def _shot_outcomes(output_dir):
             x["kick_recovery_probes"] += recovery.get("probes", 0)
             x["kick_recovery_legal_verified"] += recovery.get("legal_verified", 0)
             x["kick_recovery_extra_simulations"] += recovery.get("extra_simulations", 0)
+            br = search.get("chosen_break_execution") or {}
+            x["break_recovery_attempted"] += int(br.get("attempted", False))
+            x["break_recovery_selected"] += int(br.get("selected", False))
+            x["break_recovery_probes"] += br.get("probes", 0)
+            x["break_recovery_invalid"] += br.get("invalid", 0)
+            x["break_recovery_legal_candidates"] += br.get("legal_candidates", 0)
+            if br.get("selected", False):
+                foul = outcome["foul"]
+                short = outcome.get("illegal_break", False)
+                x["break_recovery_selected_foul"] += int(foul)
+                x["break_recovery_selected_short"] += int(short)
+                x["break_recovery_verified_live"] += int(not foul and not short)
             position = search.get("chosen_position_execution")
             if position is not None:
                 x["position_selected"] += 1
@@ -193,6 +221,14 @@ def _make_configuration(args, training, variants, split_record):
                  "final": dict(common, position_witness_fallback=True)}
         if not settings.get("outcome_position", False):
             raise ValueError("Position witness comparison requires outcome_position")
+    elif args.comparison == "break_recovery_only":
+        models = {"base": cmodel, "final": cmodel}
+        common = {"cue_placement_mode": "geometry", "root_foul_guard": True,
+                  "kick_recovery": True, "position_witness_fallback": True}
+        modes = {"base": dict(common, break_recovery=False),
+                 "final": dict(common, break_recovery=True)}
+        if not settings.get("outcome_position", False) or not settings.get("learned_break", False):
+            raise ValueError("Break recovery comparison requires outcome_position and learned_break")
     elif args.comparison == "value_only_guarded":
         models = {"base": cmodel, "final": cprime}
         modes = {
@@ -226,7 +262,7 @@ def _make_configuration(args, training, variants, split_record):
     }
     config = {
         "evaluation_git_commit": _git_commit(),
-        "comparison": ({"position_witness_only": "phase39_", "kick_recovery_only": "phase38_"}.get(args.comparison, "phase35_")) + args.comparison,
+        "comparison": ({"break_recovery_only": "phase40_", "position_witness_only": "phase39_", "kick_recovery_only": "phase38_"}.get(args.comparison, "phase35_")) + args.comparison,
         "training_git_commit": training.get("source_git_commit"),
         "training_manifest": str(args.training_manifest),
         "value_cprime_expected_sha256": CPRIME_SHA256,
@@ -306,6 +342,8 @@ def evaluate(args, *, agent_factory=None, simulator_factory=None):
                     kick_recovery=config["agent_modes"][label].get("kick_recovery", False),
                     **({"position_witness_fallback": config["agent_modes"][label]["position_witness_fallback"]}
                        if "position_witness_fallback" in config["agent_modes"][label] else {}),
+                    **({"break_recovery": config["agent_modes"][label]["break_recovery"]}
+                       if "break_recovery" in config["agent_modes"][label] else {}),
                     device=args.device,
                     layout_split=split,
                     **config["search"],
