@@ -35,3 +35,8 @@ Use scripts.experiments.eval_phase35_root_foul_guard --comparison break_recovery
 with Phase29 manifest, Cprime path, --pairs 1 --start-seed 1780000, output
 phase40_C_break_recovery_1pair_v1. Both sides identical C checkpoints, geometry,
 guard, kick and position fallback; only break recovery differs.
+
+
+## DGX results (2026-12-14)
+
+1 pair: 1 win each; legal breaks 5/17 vs 17/17; recovery 14/14, all verified live. 8 pairs: 16/16 complete, recovery side 6 wins vs 10 (1 both won, 4 split, 3 both lost). Legal breaks 27/115 vs 114/114; three-ball-short 85 vs 0; break fouls 3 vs 0. Recovery 85/85, all verified live, 3825 probes, no invalid probes. Position and kick witnesses verified live. Overall fouls 59/2387 vs 72/2480. Local legality improved, no demonstrated match-strength gain. Keep opt-in, defer standard adoption and further tuning. Do not infer causal explanation from aggregates. Related pytest not reported. Phase40 development evaluation complete.
