@@ -393,6 +393,8 @@ def restore_micro_checkpoint(agent: SACAgent, checkpoint: Path) -> int:
     only actor, critics and entropy coefficient are carried forward.
     """
     ckpt = torch.load(checkpoint, map_location="cpu", weights_only=True)
+    if ckpt.get("legacy_sac_resume_forbidden", False):
+        raise ValueError("Checkpoint reward contract differs from legacy SAC; use an explicit compatible continuation")
     required = ("actor", "critic", "critic_target", "log_alpha")
     if (
         ckpt.get("format_version") != ENCODING_VERSION

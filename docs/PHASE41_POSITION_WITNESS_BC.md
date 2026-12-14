@@ -34,3 +34,8 @@ and existing train_nine_ball_micro_sac and position witness tests. Then:
       --output-dir artifacts/runs/phase41_position_witness_bc_smoke_v1
 
 CPU-only smoke, no new self-play or large training. No DGX results yet.
+
+
+## DGX smoke result
+
+512/256 unique boards, five exact overlapping boards excluded, 313/137 witnesses. 500 steps: train action MSE .30479 to .03468, holdout .25654 to .10259. Direct success 136/974 to 137/974, Safety 63/256 to 61/256, Position 7/137 to 4/137. Position native cue obstruction rejections 2 to 23. BC actor not adopted; preserve artifacts. No causal claim about why performance declined; related pytest not reported. Next: physics-verified replay seeded SAC from original Phase28a actor, not BC actor.

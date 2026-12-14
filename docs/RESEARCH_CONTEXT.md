@@ -742,3 +742,9 @@ Phase38のroot限定キック救済をGitHubに実装済み、既定OFF、DGX検
 - Phase40 C/C、幾何配置・ガード・キック・Position補助共通。1ペア seed1780000: 1勝1敗、正規ブレイク5/17対17/17、救済14/14実対戦正規。8ペア seed1781000: 補助側6勝10敗（1両勝、4分割、3両敗）、16/16完了。正規ブレイク27/115対114/114、非反則3ボール未達85対0、ブレイク反則3対0、救済85/85、追加試行3825、再現失敗0。反則59/2387対72/2480。Position141/141対160/160、キック259/315対277/349、選択救済すべて合法再現。
 - 保存run: phase40_C_break_recovery_1pair_v1、phase40_C_break_recovery_8pairs_v1。局所成功率改善と勝敗改善は一致せず、因果的敗因は未特定。Phase40は評価済みオプションとして保持するが標準構成への採用は保留。Phase38/39は暫定採用、統合学習では教師契約の整合性を先に解決する。pytest結果未報告。
 - Phase41: phase41-position-witness-bc-v1。既存のPhase26学習盤面とPhase25開発holdoutを用い、Phase39の物理witnessから正規化5D行動を教師にした小規模模倣学習を先行。盤面重複除外、Direct/Safetyの元Actor出力をアンカー、ブレイク凍結。補助なし同一Goalの物理評価。SAC追加更新ではない。旧Critic等を混ぜない推論専用Actorを保存、正式なSAC再開は別途設計。docs/PHASE41_POSITION_WITNESS_BC.md。DGX未検証。
+
+
+## 2026-12-14 Phase41結果・Phase42開始
+
+- Phase41 smoke: train512/holdout256 boards、重複5除外、教師313/137。500 BC steps: train action MSE .30479→.03468、holdout .25654→.10259。Direct 136/974→137/974、Safety63/256→61/256、Position7/137→4/137、native interference2→23。学習自体は動作したが物理目標性能改善なし。BC Actorは採用せず保存。pytest結果未報告。
+- Phase42: phase42-witness-seeded-sac-v1。Phase28a Actorから開始、変更報酬に合わせCritic新規初期化、旧alpha引継ぎ、全optimizer新規、凍結break維持。Phase41同一開発盤面、物理再検証成功教師を固定Replay、actor/局所摂動を実際に試行、one-shot terminal SAC。Positionに距離連続報酬＋完全成功bonus、Direct/Safety報酬維持。補助なしholdout比較。既存旧報酬SACの復元は明示拒否。DGX未検証。docs/PHASE42_WITNESS_SEEDED_SAC.md参照。
