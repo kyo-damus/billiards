@@ -748,3 +748,10 @@ Phase38のroot限定キック救済をGitHubに実装済み、既定OFF、DGX検
 
 - Phase41 smoke: train512/holdout256 boards、重複5除外、教師313/137。500 BC steps: train action MSE .30479→.03468、holdout .25654→.10259。Direct 136/974→137/974、Safety63/256→61/256、Position7/137→4/137、native interference2→23。学習自体は動作したが物理目標性能改善なし。BC Actorは採用せず保存。pytest結果未報告。
 - Phase42: phase42-witness-seeded-sac-v1。Phase28a Actorから開始、変更報酬に合わせCritic新規初期化、旧alpha引継ぎ、全optimizer新規、凍結break維持。Phase41同一開発盤面、物理再検証成功教師を固定Replay、actor/局所摂動を実際に試行、one-shot terminal SAC。Positionに距離連続報酬＋完全成功bonus、Direct/Safety報酬維持。補助なしholdout比較。既存旧報酬SACの復元は明示拒否。DGX未検証。docs/PHASE42_WITNESS_SEEDED_SAC.md参照。
+
+
+## 2026-12-14 Phase42結果・ゼミ前の区切り
+
+- Phase42 smoke run: artifacts/runs/phase42_witness_seeded_sac_smoke_v1/summary.json。Phase41同一開発盤面（512/256 boards、重複5除外）、教師313件すべて正規化行動の物理再実行で成功。Critic事前学習300更新、事前収集713/768物理実行可能、追加2000試行中557実行可能・SAC更新、1443物理実行不能（72.15%）。オンラインPosition 343/643、Direct 113/658、Safety101/699実行可能。教師探索とActor探索は混在するのでオンライン成功数はActor単独成功率ではない。
+- 補助なし同一holdout: Direct成功136/974→12/974、Position7/137→0/137、Safety63/256→23/256。native cue obstruction rejects: 68→576、2→100、21→92。全体91/1367→768/1367。学習性能悪化によりPhase42モデル不採用。報酬変更、Critic初期化、経験構成を同時変更しており悪化の原因は未確定。物理実行不能経験を除外していることは課題候補で、因果は未検証。pytest結果未報告。
+- ゼミ前の停止点としてPhase42を記録。新規実験・学習は不要との判断。暫定評価構成はPhase28a Micro、Phase28b Macro Policy、Phase29 C State V、幾何配置、root foul guard、kick recovery、position witness fallback ON、break recovery OFF。Phase41/42は未採用、各artifact保存。補助機構付き軌跡は旧統合trainerに無条件投入しない。Phase43以降はゼミ後に、物理実行可能性の扱いと学習安定化（分離検証）・教師契約整合化を優先。最終性能評価は未実施。
