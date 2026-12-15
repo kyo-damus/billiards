@@ -755,3 +755,11 @@ Phase38のroot限定キック救済をGitHubに実装済み、既定OFF、DGX検
 - Phase42 smoke run: artifacts/runs/phase42_witness_seeded_sac_smoke_v1/summary.json。Phase41同一開発盤面（512/256 boards、重複5除外）、教師313件すべて正規化行動の物理再実行で成功。Critic事前学習300更新、事前収集713/768物理実行可能、追加2000試行中557実行可能・SAC更新、1443物理実行不能（72.15%）。オンラインPosition 343/643、Direct 113/658、Safety101/699実行可能。教師探索とActor探索は混在するのでオンライン成功数はActor単独成功率ではない。
 - 補助なし同一holdout: Direct成功136/974→12/974、Position7/137→0/137、Safety63/256→23/256。native cue obstruction rejects: 68→576、2→100、21→92。全体91/1367→768/1367。学習性能悪化によりPhase42モデル不採用。報酬変更、Critic初期化、経験構成を同時変更しており悪化の原因は未確定。物理実行不能経験を除外していることは課題候補で、因果は未検証。pytest結果未報告。
 - ゼミ前の停止点としてPhase42を記録。新規実験・学習は不要との判断。暫定評価構成はPhase28a Micro、Phase28b Macro Policy、Phase29 C State V、幾何配置、root foul guard、kick recovery、position witness fallback ON、break recovery OFF。Phase41/42は未採用、各artifact保存。補助機構付き軌跡は旧統合trainerに無条件投入しない。Phase43以降はゼミ後に、物理実行可能性の扱いと学習安定化（分離検証）・教師契約整合化を優先。最終性能評価は未実施。
+
+
+## 2026-12-15 ゼミ準備時の設計方針変更（ユーザー指定）
+
+- 現行通常MicroはShot5DDecoderで直接照準（ghost ballまたは最小番号球中心）から±10°の残差制御。キックの大部分が表現不能。Phase38は1反射のroot限定・失敗時のみの明示ショット救済であり、通常の学習済み経路選択ではない。
+- ユーザー要求：キックを反則回避専用にせず、直接経路が存在しても入球・配置・セーフティの目的に対して通常の探索候補とする。1反射に限定せず複数反射も考慮。ゼミ前は実装・追加学習を行わず資料を優先。次回実装ではPhase43以降の学習調整より先に経路表現・通常候補生成・Micro条件付け・物理検証・教師データ整合性を優先する。
+- 参考：Yu Chen and Yujun Li, Macro and Micro Reinforcement Learning for Playing Nine-ball Pool (2019), Section III-A, Fig.2。aiming path（手球→対象球→ポケット）をMacro、基準角度残差・速度・仰角・撞点をMicroに分離。論文は複数反射の具体的生成アルゴリズム・上限を明記していない。
+- 次期設計案（未実装）：目的（入球、入球+配置、Safety）と経路（直接、手球のクッション経由、将来の的球バンク）を分離。順序付きクッション列を持つ経路候補、反射展開による幾何学的照準、障害物・ポケット・接触点の確認、FastFizで実際の接触順序・ルール・目標達成を検証。直接ショットと同時に通常MCTS root/descendantで比較。反射上限・探索予算は設定可能にしてまず小規模確認（例1〜3反射、固定確定値ではない）。学習用Goal/decoder/encoderの契約を版管理し旧checkpoint/軌跡を上書きしない。補助の明示ショットをそのまま旧Micro教師とみなさない。戦術目的の区別は維持し、経路を別軸とする。実装と性能評価はゼミ後。
