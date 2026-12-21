@@ -257,6 +257,8 @@ class BilliardSimulatorMulti {
     int first_contact = -1, precondition = 0;
     std::vector<std::tuple<double, int, int, int>> events;
     std::vector<int> head_string_crossings;
+    // Parallel to get_last_events(). Keep the v3 four-field ABI intact.
+    std::vector<int> rail_ids;
 
     static bool crosses_head_string(const Ball& ball, const Table& table, double elapsed) {
         if (!ball.isInPlay()) return false;
@@ -339,6 +341,7 @@ public:
         first_contact = -1;
         precondition = 0;
         events.clear();
+        rail_ids.clear();
         head_string_crossings.clear();
     }
     std::vector<float> get_state() const {
@@ -374,6 +377,7 @@ public:
     std::vector<std::tuple<double, int, int, int>> get_last_events() const {
         return events;
     }
+    std::vector<int> get_last_rail_ids() const { return rail_ids; }
     std::vector<int> get_last_head_string_crossings() const {
         return head_string_crossings;
     }
@@ -391,6 +395,7 @@ public:
         first_contact = -1;
         precondition = 0;
         events.clear();
+        rail_ids.clear();
         head_string_crossings.clear();
         ShotParams sp(tip_x_mm, tip_y_mm, cue_elevation_deg, angle, power);
         precondition = ts.isPhysicallyPossible(sp);
@@ -431,6 +436,8 @@ public:
             const int b = static_cast<int>(e->getBall2());
             const int kind = static_cast<int>(e->getType());
             events.emplace_back(e->getTime(), kind, a, b);
+            auto* rail = dynamic_cast<RailCollisionEvent*>(e);
+            rail_ids.push_back(rail ? static_cast<int>(rail->getRail()) : -1);
             if (a > 0 && a < 16) inspect(e->getBall1Data(), e->getTime());
             if (e->getType() == Event::BALL_COLLISION && b > 0 && b < 16)
                 inspect(e->getBall2Data(), e->getTime());
@@ -473,6 +480,7 @@ PYBIND11_MODULE(billiard_env_cpp, m) {
         .def("get_last_precondition_code", &BilliardSimulatorMulti::get_last_precondition_code)
         .def("get_ball_placement_code", &BilliardSimulatorMulti::get_ball_placement_code)
         .def("get_last_events", &BilliardSimulatorMulti::get_last_events)
+        .def("get_last_rail_ids", &BilliardSimulatorMulti::get_last_rail_ids)
         .def("get_last_head_string_crossings", &BilliardSimulatorMulti::get_last_head_string_crossings)
         .def("step", &BilliardSimulatorMulti::step,
              py::arg("target_ball"), py::arg("power"), py::arg("angle"),

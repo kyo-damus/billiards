@@ -243,10 +243,31 @@ class NineBallMCTS:
             ),
         )
 
+    def _plan_edge(self, node, edge):
+        return self.micro_agent.plan_goal(node.state, edge.goal, node.context)
+
+    def _execute_edge(self, node, edge, plan, simulate):
+        if self.break_recovery and node.state.break_shot and edge.goal.kind == "BREAK":
+            shot, physical, outcome, trials, report = execute_break_with_recovery(
+                node.state, edge.goal, plan.shot, lambda shot: simulate(shot=shot),
+            )
+            edge.break_execution = report
+        elif edge.position_witness is not None:
+            shot, physical, outcome, trials, report = execute_position_with_witness(
+                node.state, edge.goal, plan.shot, edge.position_witness,
+                lambda shot: simulate(shot=shot),
+            )
+            edge.position_execution = report
+        else:
+            shot, physical, outcome, trials = simulate_with_cue_clearance(
+                lambda shot: simulate(shot=shot), plan.shot,
+            )
+        return shot, physical, outcome, trials
+
     def _step(self, node, edge):
         """Return False only for a diagnosed physically invalid shot."""
         try:
-            plan = self.micro_agent.plan_goal(node.state, edge.goal, node.context)
+            plan = self._plan_edge(node, edge)
             if edge.goal.kind in TABLE_CHOICES:
                 state, context = self.rules.resolve_choice(
                     node.state, node.context, play=edge.goal.kind == "ACCEPT_TABLE",
@@ -258,21 +279,7 @@ class NineBallMCTS:
                 simulate_nine_ball_shot, self.simulator, self.rules, node.state, node.context,
                 target_ball=plan.target_ball, declared_push_out=edge.goal.kind == "PUSH_OUT",
             )
-            if self.break_recovery and node.state.break_shot and edge.goal.kind == "BREAK":
-                shot, physical, outcome, trials, report = execute_break_with_recovery(
-                    node.state, edge.goal, plan.shot, lambda shot: simulate(shot=shot),
-                )
-                edge.break_execution = report
-            elif edge.position_witness is not None:
-                shot, physical, outcome, trials, report = execute_position_with_witness(
-                    node.state, edge.goal, plan.shot, edge.position_witness,
-                    lambda shot: simulate(shot=shot),
-                )
-                edge.position_execution = report
-            else:
-                shot, physical, outcome, trials = simulate_with_cue_clearance(
-                    lambda shot: simulate(shot=shot), plan.shot,
-                )
+            shot, physical, outcome, trials = self._execute_edge(node, edge, plan, simulate)
             edge.cue_clearance_trials += trials
             if shot != plan.shot:
                 plan = replace(plan, shot=shot)

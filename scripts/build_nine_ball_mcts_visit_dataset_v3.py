@@ -23,6 +23,8 @@ def read_root(row, match_position=None):
     root = action.get("macro_search")
     if not isinstance(root, dict):
         raise ValueError("Expected chosen_action.macro_search from v3 MCTS")
+    if root.get("route_version") or (root.get("kick_recovery") or {}).get("selected"):
+        raise ValueError("Cannot train v3 on a route or recovery root")
     goal_array = np.asarray(root["goal_v3"], dtype=np.float32)
     visits_raw = root["root_visits"]
     priors = np.asarray(root["root_priors"], dtype=np.float64)
@@ -64,6 +66,12 @@ def read_root(row, match_position=None):
     if reasons[chosen] is not None:
         raise ValueError("Chosen MCTS root candidate was invalidated")
     valid = np.asarray([reason is None for reason in reasons], dtype=bool)
+    if root.get("root_foul_guard_applied"):
+        fouls = root.get("root_observed_foul")
+        if (not root.get("root_foul_guard") or not isinstance(fouls, list)
+                or len(fouls) != count or fouls[chosen] is not False):
+            raise ValueError("Inconsistent guard metadata")
+        visits = visits * np.asarray([f is False for f in fouls], dtype=bool)
     # Older logs can retain visits on an edge invalidated later in the search.
     # Train only on surviving candidates and remap the executed candidate index.
     chosen = int(valid[:chosen].sum())

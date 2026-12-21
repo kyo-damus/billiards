@@ -69,6 +69,8 @@ def _logged_outcome_position(state, selected, pockets):
 def _logged_micro_goals(state, row, *, goal_source, learned_safety, learned_break, outcome_position):
     """Use exact logged conditions without consuming the recorded shot or reward."""
     action = row.get("chosen_action") or {}
+    if (action.get("macro_search") or {}).get("route_version"):
+        raise ValueError("Use the route trainer for v4 actions")
     chosen = action.get("goal_v3")
     if chosen is None:
         return

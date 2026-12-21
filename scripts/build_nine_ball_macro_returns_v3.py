@@ -165,6 +165,8 @@ def build(args):
             raise ValueError(f"Match seed mismatch in {file}")
         positions = logged_match_positions(match, rows) if args.match_aware else [None] * len(rows)
         for i, (row, position) in enumerate(zip(rows, positions)):
+            if (row["chosen_action"].get("macro_search") or {}).get("route_version"):
+                raise ValueError("Use the route trainer for v4 actions")
             state, goal = read_state_and_goal(row, position)
             states.append(state)
             goals.append(goal)

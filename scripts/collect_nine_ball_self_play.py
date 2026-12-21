@@ -156,6 +156,7 @@ def play_match(
                         "kind": e.kind,
                         "ball1": int(e.ball1),
                         "ball2": e.ball2,
+                        **({"rail": e.rail} if getattr(e, "rail", None) else {}),
                     }
                     for e in physical.events
                 ] if physical is not None else [],
