@@ -163,10 +163,23 @@ def teacher(root):
     return (votes / votes.sum()).tolist()
 
 
+def measured(state, goal, p, r, collect):
+    data = label(state, goal, p, r)
+    if collect and data["route"] and data["exact"]:
+        following = min(
+            (n for n in state.on_table_object_balls() if n != goal.target_ball),
+            default=None,
+        )
+        if continues_to_next_ball(following, r):
+            data["achieved_stop"] = list(map(float, r.next_state.ball_positions[0]))
+    return data
+
+
 class RouteTree(NineBallMCTS):
     def __init__(self, agent, config, layout_split):
         self.config = config
         self.net = agent.net
+        self.refine = bool(config.explore and hasattr(self.net.actor, "propose"))
         super().__init__(
             agent,
             value_network=None if config.uniform else self.net.macro.value,
@@ -273,7 +286,11 @@ class RouteTree(NineBallMCTS):
                 raise
             if first:
                 edge.micro_rows.append(
-                    dict(source="actor", action=action, **label(node.state, g, p, r))
+                    dict(
+                        source="actor",
+                        action=action,
+                        **measured(node.state, g, p, r, self.refine),
+                    )
                 )
             return p, r
 
@@ -299,17 +316,61 @@ class RouteTree(NineBallMCTS):
                 target_ball=g.target_ball,
                 shot=decode(g, a),
             )
-            y = label(state, g, p, r)
+            y = measured(state, g, p, r, self.refine)
         except InvalidPhysicalTransition:
             y = invalid()
         edge.micro_rows.append(dict(source=source, action=a.tolist(), **y))
+
+    def _compare(self, edges, state, context):
+        # Runs AFTER search. Never insert a new played edge or change a visit.
+        if not edges:
+            return
+        obs = self.observations(state, context, edges)
+        bank = self.net.actor.propose(obs).cpu().numpy()
+        rng = self.micro_agent.rng
+        for e, proposals in zip(edges, bank):
+            seen = {tuple(e.micro_rows[0]["action"])}
+
+            def trial(a, source="exploration", e=e, seen=seen):
+                a = np.asarray(a, dtype=np.float32)
+                if tuple(a) not in seen:
+                    self._probe(e, state, context, a, source)
+                    seen.add(tuple(a))
+
+            if e.demo is not None:
+                trial(e.demo, "verified_probe")
+            for action in proposals:
+                trial(action, "policy_sample")
+            for j in range(self.config.explore):
+                if j % 3 == 0:
+                    trial(probe_action(e.goal, int(rng.integers(9))))
+                    continue
+                best = max(
+                    e.micro_rows,
+                    key=lambda t: (
+                        t["aux"][0],
+                        -t["aux"][1],
+                        t["aux"][2],
+                        t["aux"][6],
+                        t["reward"] if t["reward"] is not None else -np.inf,
+                    ),
+                )
+                scale = (
+                    [0.12, 0.035, 0.11, 0.12, 0.12]
+                    if j % 3 == 1
+                    else [0.035, 0.006, 0.025, 0.03, 0.03]
+                )
+                trial(np.clip(best["action"] + rng.normal(0, scale), -1, 1))
 
     @torch.no_grad()
     def search(self, state, context, match_position):
         choice = super().search(state, context, match_position)
         root, report = self.last_root, self.last_report
         # Extra off-policy action exploration is training only. It cannot alter visits or play.
-        if self.config.explore:
+        if self.refine:
+            self._compare([e for e in root.edges if e.micro_rows], state, context)
+            report["comparison_trials"] = True
+        elif self.config.explore:
             rng = self.micro_agent.rng
             visited = [e for e in root.edges if e.micro_rows]
             samples = []

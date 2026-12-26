@@ -16,7 +16,15 @@ from .paths import ACTION_DIM, MAX_RAILS, NAMES, rail_prefix
 from .search import teacher
 
 
-def examples(game):
+def surplus_target(visits, guarded):
+    """Count search preference after the one mandatory test of each root edge."""
+    surplus = np.where(guarded > 0, np.maximum(np.asarray(visits) - 1, 0), 0)
+    if not surplus.sum():
+        return guarded
+    return (surplus / surplus.sum()).astype(np.float32)
+
+
+def examples(game, *, grouped=False):
     if game.get("evaluation"):
         raise ValueError("Evaluation games cannot enter replay")
     rows = game["trajectory"]
@@ -32,6 +40,8 @@ def examples(game):
             or report["break_recovery_enabled"]
         ):
             raise ValueError("Training requires unassisted route self-play")
+        if grouped != bool(report.get("comparison_trials")):
+            raise ValueError("Incompatible self-play trial format")
         actions = report["actions"]
         y = np.array([a["features"] for a in actions], np.float32)
         i = report["chosen_index"]
@@ -43,6 +53,8 @@ def examples(game):
             or not np.allclose(report["policy_target"], target)
         ):
             raise ValueError("Route features or policy targets corrupted")
+        if grouped:
+            target = surplus_target(report["root_visits"], target)
         measured = actions[i]["outcome"]
         if measured is not None:
             phys = row["physical"]
@@ -96,6 +108,8 @@ def examples(game):
                     tuple(trial["actual"]) == rails and trial["aux"][4] == 0
                 ):
                     raise ValueError("Trial route label contradicts physical contacts")
+                if grouped:
+                    continue
                 teach = int(
                     trial["aux"][6] == 1
                     and trial["aux"][2] == 1
@@ -112,6 +126,11 @@ def examples(game):
                         teach,
                     ),
                 )
+            if grouped:
+                from .refinement import group
+
+                teach, data = group(obs, trials)
+                yield (action["kind"], len(rails), teach), data
         yield "macro", (x, y, report["groups"], target, i, z, aux)
 
 
@@ -134,13 +153,15 @@ class Replay:
             if i < limit:
                 pool[i] = value
 
-    def sample(self, n, macro=False):
+    def sample(self, n, macro=False, *, natural=False):
         keys = [k for k in self.data if (k == "macro") == macro]
         if not keys:
             raise ValueError("No examples of the requested type")
         # Include natural frequencies alongside rare successful kicks.
         freq = np.asarray([self.seen[k] for k in keys], float)
         w = 0.5 / len(keys) + 0.5 * freq / freq.sum()
+        if natural:
+            w = freq / freq.sum()
         pools = [self.data[keys[j]] for j in self.rng.choice(len(keys), n, p=w)]
         return [p[self.rng.integers(len(p))] for p in pools]
 

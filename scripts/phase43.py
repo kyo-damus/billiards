@@ -204,6 +204,17 @@ def play_job(a, net, other, split, job):
     cnn = other
 
     def opponent(mode):
+        if mode == "phase43_micro":
+            # Keep the current Macro and search budget. Change only the Micro.
+            hybrid = torch.nn.Module()
+            hybrid.macro, hybrid.actor, hybrid.breaker = (
+                net.macro,
+                other.actor,
+                net.breaker,
+            )
+            return RouteAgent(hybrid, config, split)
+        if mode == "phase43":
+            return RouteAgent(other, config, split)
         if mode == "greedy":
             return Greedy(net)
         if mode == "chen":
@@ -242,8 +253,16 @@ def init_worker(a, payload, split):
         model.load_state_dict(net["weights"])
         aux.load_state_dict(other)
     else:
-        model, aux = Model.unpack(net), None
-        if other is not None:
+        if net["kind"] == VERSION:
+            model = Model.unpack(net)
+        else:
+            from src.game.route_v4.refinement import RefinedModel
+
+            model = RefinedModel.unpack(net)
+        aux = None
+        if other is not None and other.get("kind") == VERSION:
+            aux = Model.unpack(other)
+        elif other is not None:
             aux = ChenCNN()
             aux.load_state_dict(other)
     _worker_state = a, model.eval(), aux.eval() if aux is not None else None, split
@@ -272,7 +291,12 @@ def games(a, net, other, split, jobs):
             if isinstance(net, ChenCNN)
             else net.pack()
         )
-        torch.save((pack, other.state_dict() if other is not None else None), buffer)
+        opponent = (
+            other.pack()
+            if isinstance(other, Model)
+            else (other.state_dict() if other is not None else None)
+        )
+        torch.save((pack, opponent), buffer)
         with ProcessPoolExecutor(
             max_workers=min(a.workers, len(pending)),
             mp_context=multiprocessing.get_context("spawn"),
@@ -422,6 +446,10 @@ def evaluate(a, split, proposal, chen):
         cnn = ChenCNN().to(a.device)
         cnn.load_state_dict(ref["weights"])
 
+    return comparisons(a, split, net, cnn, seed)
+
+
+def comparisons(a, split, net, cnn, seed):
     jobs = []
     for mode in a.modes:
         root = a.out / "evaluation" / mode
